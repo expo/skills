@@ -66,7 +66,7 @@ List devices with `npx --yes eas-cli@latest simulator:devices` and pass the exac
 
 ## The core loop (always the same)
 
-A session is: **start → (install your app) → drive → stop.** `eas-cli` owns the *session*; the device *verbs* (open/tap/screenshot) come from the controller, which `npx --yes eas-cli@latest simulator:exec` runs for you with the session's connection env loaded.
+A session is: **start → (install your app) → drive → stop.** `eas-cli` owns the *session*; the interactive device verbs come from the controller, which `npx --yes eas-cli@latest simulator:exec` runs with the session's connection env loaded.
 
 ```bash
 # 1. Start a session (boots the remote sim + agent-device daemon; writes .env.eas-simulator).
@@ -92,6 +92,8 @@ printf '# managed by eas-cli\n' > .env.eas-simulator
 ```
 
 To **watch** live, share the authenticated `webPreviewUrl` (or `remoteConfig.previewUrl` for `web-preview-only`). It requires an Expo account with project access. If the URL includes `token=`, share `deviceRunSessionUrl` instead. On Android, select **Open preview** on the session page.
+
+`web-preview-only` has no controller daemon. Use `simulator:control` for supported iOS actions.
 
 A public link allows anyone to view the simulator and, on iOS, control it. If the user requests one, explain the access it grants and have them run `simulator:start --public-link` and copy the link from **Share**. Keep the link and raw CLI output private.
 
@@ -187,6 +189,7 @@ printf '# managed by eas-cli\n' > .env.eas-simulator   # clear the stale session
 ## References
 
 - [references/run-your-app.md](./references/run-your-app.md) — full command sequences for modes A, B, and C (read before running a mode).
+- [references/remote-controls.md](./references/remote-controls.md) — detailed `simulator:control` guide and app data files.
 - [references/controllers.md](./references/controllers.md) — agent-device verb reference and the `argent` alternative.
 - [references/commands.md](./references/commands.md) — every `simulator:*` subcommand with its main flags.
 - [references/simulator-actions.md](./references/simulator-actions.md) — `simulator:control` actions on iOS sessions.
