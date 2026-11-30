@@ -1,6 +1,6 @@
 ---
 name: expo-project-structure
-description: Folder structure for a new Expo app. Use when creating a new Expo app (before running create-expo-app or writing the first screens) and when deciding where screens, components, API routes, or static files go in a new Expo Router project. For new projects only — never restructure an existing app to match.
+description: Folder structure for a new Expo app. Use when scaffolding or laying out a new Expo project with Expo Router, or deciding where a file should live in one. For new projects only — never restructure an existing app to match.
 license: MIT
 ---
 
