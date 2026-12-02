@@ -130,24 +130,20 @@ npx --yes eas-cli@latest simulator:exec sh -c 'argent link "$ARGENT_TOOLS_URL" -
 
 Reload the agent after linking so its `argent mcp` process picks up the remote session.
 
-**Sandboxed shells** (Claude Code, some CI environments) can't write to `~/.argent/` so `argent link` won't work there. Use env vars in the MCP config file instead — this is argent's highest-precedence resolution and overrides any link:
+**Sandboxed shells** (Claude Code, some CI environments) can't write to `~/.argent/` so `argent link` won't work there. Instead, make the MCP client start argent through `simulator:exec`. It loads `ARGENT_TOOLS_URL` and `ARGENT_AUTH_TOKEN` from `.env.eas-simulator` into argent's environment — argent's highest-precedence resolution, which overrides any link. The config holds no session values, so never copy them into it:
 
 ```json
 {
   "mcpServers": {
     "argent": {
-      "command": "argent",
-      "args": ["mcp"],
-      "env": {
-        "ARGENT_TOOLS_URL": "<ARGENT_TOOLS_URL from simulator:start>",
-        "ARGENT_AUTH_TOKEN": "<ARGENT_AUTH_TOKEN from simulator:start>"
-      }
+      "command": "npx",
+      "args": ["--yes", "eas-cli@latest", "simulator:exec", "argent", "mcp"]
     }
   }
 }
 ```
 
-MCP config file location: `.cursor/mcp.json` (Cursor), `.claude/mcp.json` (Claude Code), `mcp.json` in the Codex project root. It carries a session token — **add it to `.gitignore`**.
+The client must start the server inside the Expo project, where `simulator:exec` finds `.env.eas-simulator`. After you start a new session, restart the MCP server so it reads the new values. MCP config file location: `.cursor/mcp.json` (Cursor), `.claude/mcp.json` (Claude Code), `mcp.json` in the Codex project root.
 
 **Known issues:**
 - `argent init --help` launches an interactive wizard regardless of the flag — use `--yes` to skip it, or read the package source for non-interactive flags.

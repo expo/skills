@@ -35,7 +35,7 @@ If `simulator:logs` fails on an older session, fall back to `agent-device logs` 
 
 ## Reach the preview API (crash reports)
 
-`simulator:get --json` returns `remoteConfig.previewApiUrl`, the preview server's API URL with the session token already in its query. **It is `null` on a private session, which is the default.** `simulator:get` includes it only for a session started with `--public-link`, even when a private session started with `--cors-origin` or `--frame-ancestor` (those print it only in the `simulator:start` output). `--public-link` also gives a preview link that anyone can use to control the simulator, so don't add it only to read crashes. Start such a session only when the user agrees; otherwise, point the user to the crash reports in the browser preview.
+`simulator:get --json` returns `remoteConfig.previewApiUrl`, the preview server's API URL with the session token already in its query. **It is `null` on a private session, which is the default.** `simulator:get` includes it only for a session started with `--public-link`, even when a private session started with `--cors-origin` or `--frame-ancestor` (those print it only in the `simulator:start` output). `--public-link` also gives a preview link that anyone can use to control the simulator, so don't add it only to read crashes. Only the user starts such a session, from their own terminal (see *Preview links* in [SKILL.md](../SKILL.md)); otherwise, point the user to the crash reports in the browser preview.
 
 Keep the URL in a shell variable and don't print it: the token grants control of the session. As with `simulator:exec`, run this from the Expo project directory, and pass `--id`.
 
