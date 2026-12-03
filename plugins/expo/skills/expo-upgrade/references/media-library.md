@@ -1,0 +1,39 @@
+# expo-media-library: `MediaLibrary` namespace (SDK 59)
+
+SDK 59 adds a named export `MediaLibrary`. Only five functions move into it, with the same arguments and return values. The old names still work but are deprecated.
+
+| SDK 58                       | SDK 59                                    |
+| ---------------------------- | ----------------------------------------- |
+| `getPermissionsAsync()`      | `MediaLibrary.getPermissions()`           |
+| `requestPermissionsAsync()`  | `MediaLibrary.requestPermissions()`       |
+| `presentPermissionsPicker()` | `MediaLibrary.presentPermissionsPicker()` |
+| `addListener()`              | `MediaLibrary.addListener()`              |
+| `removeAllListeners()`       | `MediaLibrary.removeAllListeners()`       |
+
+`presentPermissionsPicker`, `addListener`, and `removeAllListeners` keep their names, but they move too. Remove their named imports from `expo-media-library` and call them on `MediaLibrary`.
+
+Everything else stays top-level and is not in the namespace: `usePermissions`, `Asset`, `Album`, `Query`, enums, types.
+
+## Traps
+
+- **Star imports.** Replace `import * as MediaLibrary from 'expo-media-library'` with named imports, for example `import { MediaLibrary, Asset, usePermissions } from 'expo-media-library'`. Then remove the `MediaLibrary.` prefix from every member that is not in the table. A leftover `MediaLibrary.usePermissions` or `MediaLibrary.Asset` is `undefined`, and plain JavaScript reports nothing.
+- **Legacy.** Do not change imports from `expo-media-library/legacy` or calls on them. If a file needs both, alias the new one: `import { MediaLibrary as MediaLibraryNext } from 'expo-media-library'`.
+- **Other packages.** Other Expo packages export functions with the same names, for example `requestPermissionsAsync` in `expo-notifications`. Change only the ones imported from `expo-media-library`.
+- **Object keys.** The five names also appear as keys of objects, for example in a `jest.mock` factory, a manual mock, component props, or a wrapper object. Do not put the `MediaLibrary.` prefix on a key. `MediaLibrary.presentPermissionsPicker: jest.fn()` is a syntax error. Change the call sites one by one, and leave the keys of the app's own objects and props as they are.
+- **Jest mocks.** Nest the five functions under a `MediaLibrary` key in every `jest.mock('expo-media-library', ...)` factory and in the manual mock at `__mocks__/expo-media-library.*`:
+
+  ```ts
+  jest.mock('expo-media-library', () => ({
+    MediaLibrary: {
+      getPermissions: jest.fn(),
+      requestPermissions: jest.fn(),
+      presentPermissionsPicker: jest.fn(),
+    },
+  }));
+  ```
+
+## Done when
+
+1. No file imports one of the five SDK 58 names from `expo-media-library`.
+2. Every `MediaLibrary.` member access on the named import is one of the five functions.
+3. The type check and the tests pass.
