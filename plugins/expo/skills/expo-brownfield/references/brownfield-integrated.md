@@ -116,13 +116,14 @@ allprojects {
   repositories {
     google()
     mavenCentral()
-    maven { url 'https://www.jitpack.io' }
   }
 }
 
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
 ```
+
+> **JitPack:** the bare-minimum template also lists JitPack. Don't add it by default. Add it only when Gradle can't resolve a specific dependency from `google()` or `mavenCentral()`, and limit it to that dependency's group with `content { includeGroup '<group>' }`.
 
 ### `app/build.gradle`
 
