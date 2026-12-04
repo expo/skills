@@ -6,9 +6,9 @@ This covers iOS sessions. `simulator:logs` reads live logs on iOS sessions only;
 
 | You need | Use | Works on |
 |---|---|---|
-| The device log | `simulator:logs` (eas-cli) | Every iOS session |
-| Crash reports with stack and log tail | The preview API (`sim_api /crashes`) | iOS sessions started with `--public-link` |
-| Crash reports on a private session | The browser preview (see *What the user sees*) | Every iOS session |
+| The device log | `simulator:logs` (eas-cli) | iOS sessions |
+| Live crash reports and their app log tails, when available | `simulator:crashes` | iOS sessions, when the CLI includes the command |
+| Crash reports on an older CLI | The browser preview (see *What the user sees*) | iOS sessions |
 
 ## Read the device log
 
@@ -33,7 +33,46 @@ After the session stops, `--follow` fails. Download the saved logs instead: `sim
 
 If `simulator:logs` fails on an older session, fall back to `agent-device logs` (see [controllers.md](./controllers.md)).
 
-## Reach the preview API (crash reports)
+## Read crash reports with the CLI
+
+Check `npx --yes eas-cli@latest simulator:crashes --help`. When the command is
+available, use it on the existing iOS session, including private sessions. Set
+`SESSION_ID` to that session's ID. Follow logs in a separate terminal and list
+crashes once before reproducing. The first crash list starts the watcher.
+
+```bash
+# In a separate terminal, using the same SESSION_ID:
+npx --yes eas-cli@latest simulator:logs --id "$SESSION_ID" --follow --scope all --non-interactive
+
+# In the original terminal:
+npx --yes eas-cli@latest simulator:crashes --id "$SESSION_ID" --timestamp --non-interactive
+# Reproduce the crash, then run the list again. Set REPORT_ID from the list.
+npx --yes eas-cli@latest simulator:crashes --id "$SESSION_ID" --report-id "$REPORT_ID" --json
+```
+
+Crash reports can take a few seconds to appear. The list is a snapshot. Use
+`--json` to read the watcher status in `meta.status`. Detail shows the latest
+occurrence for that ID. In JSON, `report` is one string with the raw `.ips`
+text, or `null` if it is unavailable. `occurrence.logTail` contains any captured
+app log lines. Keep the report and log tail private.
+
+After stop, use `--output` to save one native `.ips` file. If the non-interactive
+command prints a numbered list of artifacts, rerun with `--artifact <index>`
+from that list.
+
+```bash
+npx --yes eas-cli@latest simulator:crashes --id "$SESSION_ID" --output ./crash.ips --non-interactive
+```
+
+The saved `.ips` is the native crash report. For separate logs collected during
+the reproduction, keep the `simulator:logs --follow` output.
+
+## Reach the preview API on an older CLI
+
+If `simulator:crashes` is unavailable, open **Tools → Crashes** in the browser
+preview while the session runs. After stop, look for a saved `.ips` file in
+**Artifacts** on the session page. Use the API below only if you already have
+the preview API URL for a running session.
 
 `simulator:get --json` returns `remoteConfig.previewApiUrl`, the preview server's API URL with the session token already in its query. **It is `null` on a private session, which is the default.** `simulator:get` includes it only for a session started with `--public-link`, even when a private session started with `--cors-origin` or `--frame-ancestor` (those print it only in the `simulator:start` output). `--public-link` also gives a preview link that anyone can use to control the simulator, so don't add it only to read crashes. Only the user starts such a session, from their own terminal (see *Preview links* in [SKILL.md](../SKILL.md)); otherwise, point the user to the crash reports in the browser preview.
 
