@@ -59,6 +59,12 @@ printf 'Authorization: Bearer %s\n' "$PREVIEW_TOKEN" | \
 
 Check `Content-Type`: an older host can return a full-size PNG.
 
+On Android with Device Hub 0.26.0+, the same query works at
+`https://<preview-host>/vendor/serve-emu/api/screenshot`, with the same host and
+token. The response also has `X-Expo-Screenshot-Metadata` (Device Hub 0.23.1+). Android
+ignores the `automation` body: an Android screenshot never resets the idle
+timer, and the session saves each one as an artifact.
+
 With serve-sim 0.14.2+, the `X-Expo-Screenshot-Metadata` response header holds
 the returned image's `width`, `height`, and `displayRotation` as JSON. For
 periodic captures that must not keep the session alive, add
