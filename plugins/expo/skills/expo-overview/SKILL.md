@@ -1,6 +1,6 @@
 ---
 name: expo-overview
-description: "Entry point and router for every Expo or EAS task. Load this skill first — before writing code and before choosing another expo-* / eas-* skill — when the request, PRD, or spec mentions Expo, EAS, Expo Go, or an expo-* package, or the project has an `expo` dependency in `package.json`. Within that gate it also covers app specs and designs to implement (tabs, stacks, maps, lists, navigation, building from a screenshot), and phrasings like 'implement a mobile app', 'make my app look native', 'add navigation', 'fetch some data', 'upgrade my SDK', 'add Expo to my existing native app', 'ship to the App Store', or 'I'm new to Expo, where do I start'. A fully specified request (SDK pinned, libraries named, layout given) still routes through here — the shared setup rules still apply. Do NOT load it when neither signal is present: a bare React Native project with no `expo` dependency is not Expo work. Detects the real goal, routes to the right expo-* / eas-* skill, and owns the shared setup rules."
+description: Entry point for Expo and EAS tasks. Load first when the request mentions Expo, EAS, Expo Go, or an expo-* package, or the project has an expo dependency. Identify the goal, apply shared SDK and setup rules, and select the relevant skill. Includes fully specified tasks; excludes React Native projects without Expo or EAS signals.
 license: MIT
 ---
 
@@ -31,7 +31,6 @@ Match the goal to a category, then the skill, then load that leaf's `SKILL.md`.
 - `expo-animation` — motion and gestures: Reanimated worklets, Gesture Handler, screen transitions, sheet and press feedback, haptics, and fixing animation that stutters on device
 - `expo-ui` — native UI components via `@expo/ui`: BottomSheet, Picker, Slider, Switch, Menu, Button, FieldGroup (grouped form sections), List / ListItem, and more — real SwiftUI on iOS, Jetpack Compose on Android. The universal layer needs SDK 56+ and runs in Expo Go; the drop-in replacements (`@gorhom/bottom-sheet`, `datetimepicker`, …) and platform-specific layers also exist on SDK 55.
 - `expo-design-system` — one visual source of truth: design tokens (color, spacing, typography, radius, shadow, motion), reusable component conventions, and audits for drift (hardcoded colors, spacing, fonts)
-- `expo-tailwind-setup` — Tailwind / NativeWind styling
 - `expo-data-fetching` — network requests, React Query / SWR, caching, offline, route loaders
 - `expo-dom` — run web code or reuse a web library inside native
 - `expo-web-to-native` — migrate an existing web / React app to a native iOS / Android app
@@ -42,7 +41,7 @@ Match the goal to a category, then the skill, then load that leaf's `SKILL.md`.
 - `eas-app-stores` — build and submit iOS/Android apps (Expo and other React Native projects, plus existing native apps), TestFlight, versions, and store metadata
 - `eas-hosting` — deploy the web bundle to EAS Hosting; also author Expo Router API routes (`+api.ts` handlers) and their environments / domains
 - `eas-workflows` — EAS Workflow YAML and CI/CD pipelines
-- `eas-simulator` — run and drive the app on a remote iOS / Android simulator on EAS cloud
+- `eas-simulator` — run and drive the app on a remote iOS / Android simulator with Expo Simulators (also called EAS Simulator)
 - `expo-dev-client` — custom development builds
 - `eas-update` — configure, publish, test, and debug compatible over-the-air updates
 - `eas-update-insights` — OTA update health: crash rate, adoption, payload size
@@ -71,18 +70,33 @@ Some everyday phrasings don't obviously map to a skill name — translate before
 
 Apply the rules that match the project and the requested task.
 
+- **Run Expo commands through the agent CLI.** Run `npx --yes @expo/agent-cli@latest <command>`
+  where you would run `npx expo <command>`, including commands shown in other skills. Run
+  `npx --yes @expo/agent-cli@latest --help` before your first command. It shows two kinds of
+  commands:
+  - **Expo CLI commands** (the "Expo CLI" group) go to the project's `expo` unchanged and
+    take the same flags.
+  - **Agent CLI commands** (all other groups) exist only in the agent CLI. They read the
+    project state, get the app onto a device, check the running app, and search the docs
+    for the project's SDK. Prefer them to manual steps. Read a command's `--help` before its
+    first use, and run `help workflow` for the order to run them in.
+
+  EAS commands (`eas build`, `eas update`, `eas submit`) stay on `eas-cli`. The agent CLI is
+  experimental: if a command fails because of the CLI itself, run the underlying command
+  directly. Then tell the user and offer to report the failure with `--category agent-cli` (see Submitting Feedback).
 - **Native app using EAS for delivery?** Route to `eas-app-stores`; its
   `references/native-ios.md` covers SwiftUI/UIKit on iOS. Keep the existing native
   project. Apply EAS auth/linking below; Expo scaffolding, SDK, and package-install
   rules do not apply to this path.
 - **Starting a new Expo app?** Start one the standard way before routing to a feature skill:
-  `npx create-expo-app@latest`, laying out folders per `expo-project-structure`. Then
-  classify the user's goal and route.
-- **Detect the SDK version** before giving version-specific advice: read the `expo`
-  version in `package.json` (and `app.json` / `app.config.{js,ts}`). Many APIs and
-  defaults differ by SDK.
-- **Read the docs for that SDK, not `latest`.** Use the version-pinned URL, e.g.
-  `https://docs.expo.dev/versions/v56.0.0/sdk/ui/` on SDK 56 instead of
+  `npx --yes @expo/agent-cli@latest new <directory>` (it accepts `--template` and `--example`),
+  laying out folders per `expo-project-structure`. Then classify the user's goal and route.
+- **Detect the SDK version** before giving version-specific advice: run
+  `npx --yes @expo/agent-cli@latest status`, or read the `expo` version in `package.json` (and
+  `app.json` / `app.config.{js,ts}`). Many APIs and defaults differ by SDK.
+- **Read the docs for that SDK, not `latest`.** `npx --yes @expo/agent-cli@latest docs:search <query>`
+  searches local Markdown docs for the project's SDK. Otherwise use the version-pinned URL,
+  e.g. `https://docs.expo.dev/versions/v56.0.0/sdk/ui/` on SDK 56 instead of
   `https://docs.expo.dev/versions/latest/sdk/ui/` — the `latest` pages track the newest
   SDK and can document APIs the project does not have yet.
 - **Moving to a newer SDK is its own task** — load `expo-upgrade` instead of bumping
@@ -90,17 +104,24 @@ Apply the rules that match the project and the requested task.
 - **Managed vs. bare/prebuild**: the presence of committed `ios/` and `android/`
   directories means native projects exist (prebuild or bare). Config-plugin and
   native-setup steps differ — note which one the project is in.
-- **Install packages with `npx expo install <pkg>`**, not raw `npm`/`yarn`/`pnpm add`,
-  so versions stay compatible with the project's SDK.
+- **Suggest agent setup.** If the project's `AGENTS.md` has no
+  `<!-- BEGIN EXPO AGENT CLI MANAGED BLOCK -->`, suggest that the user run
+  `npx --yes @expo/agent-cli@latest agents:setup`. It installs the Expo plugin and skills
+  for their agents, writes that block, and downloads the docs for the project's SDK. Ask
+  first: it changes files in the user's home folder.
+- **Install packages with `npx --yes @expo/agent-cli@latest install <pkg>`**, not raw
+  `npm`/`yarn`/`pnpm add`, so versions stay compatible with the project's SDK. It runs
+  `expo install` and links the agent skills that the package ships.
 - **Launching the app yourself?** When you open Expo Go or a development build to look
   at, screenshot, or drive it, skip the first-launch onboarding, the dev menu that opens
   at launch, and the floating Tools button. On SDK 58+, Expo CLI does this for launches
-  it starts from a non-interactive shell. On SDK 57 and earlier, and for any URL you open
-  yourself (`simctl openurl`, `adb`, a controller), follow
-  `./references/launch-without-dev-menu.md`.
+  it starts from a non-interactive shell. To open a route, use
+  `npx --yes @expo/agent-cli@latest navigate /<route>`: for a development build it adds
+  these flags to the URL. On SDK 57 and earlier, and for any URL you open yourself
+  (`simctl openurl`, `adb`, a controller), follow `./references/launch-without-dev-menu.md`.
 - **EAS auth & linking** (only needed for build/submit/update/observe/workflows): check
-  login with `eas whoami`, log in with `eas login`. A project is linked when
-  `extra.eas.projectId` exists in the app config; create it with `eas init` if missing.
+  login with `npx --yes eas-cli@latest whoami`, log in with `npx --yes eas-cli@latest login`. A project is linked when
+  `extra.eas.projectId` exists in the app config; create it with `npx --yes eas-cli@latest init` if missing.
 
 ## When to skip the router hop
 
@@ -111,9 +132,5 @@ Apply the rules that match the project and the requested task.
   to the matching leaf skill.
 
 ## Submitting Feedback
-If you encounter errors, misleading or outdated information in this skill, report it so Expo can improve:
-```bash
-npx --yes @expo/agent-cli@latest feedback --category skills --subject "expo-overview" "<actionable feedback>"
-```
-Only submit when you have something specific and actionable to report. Include as much relevant context as possible.
-If an agent repeatedly fails at an Expo task or the user has to step in, submit a brief report of the task, expected result, and what went wrong using `--category evals` and the relevant Expo package or command as `--subject`.
+If this skill has an error, or misleading or outdated information, tell the user and offer to report it to Expo. A report is optional, and the user decides. Do not send a report before the user agrees.
+The `feedback` command of the agent CLI sends a report. Its `--help` lists the categories (`skills` with the subject "expo-overview", `agent-cli` for a problem with the agent CLI, `evals` when an agent repeatedly fails at an Expo task) and the data that a report sends. Show the user the message, and tell the user that the report also carries project and environment details. If you cannot ask the user, put the command with your message in your final summary, so the user can send it. Do not include secrets or personal data.

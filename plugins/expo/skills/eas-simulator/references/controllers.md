@@ -7,7 +7,7 @@
 - `argent` (Software Mansion) — a capable alternative controller; check its license for your use.
 - `web-preview-only` — browser preview with no programmatic control.
 
-All four types include a web preview. Before setting `--max-idle-time-minutes`, follow [Session lifetime](../SKILL.md#session-lifetime); browser-preview activity does not reset the timer.
+All four types include a web preview. Before setting `--max-idle-time-minutes`, follow [Session lifetime](../SKILL.md#session-lifetime); watching the preview, and browser input on Android, do not reset the timer.
 
 ## Appium
 
@@ -34,7 +34,22 @@ npx --yes eas-cli@latest simulator:exec npx agent-device@latest help workflow
 
 Use `help [topic]`, not `--help`: oclif catches `--help` after `simulator:exec` and prints the EAS CLI help.
 
-EAS-specific notes:
+### Common verbs
+
+| Verb | Does |
+|---|---|
+| `apps --platform ios` | List user-installed apps (the blank sim shows none); add `--all` to include system apps |
+| `install <appId> <path> --platform ios` | Install a local `.app` (uploads it) |
+| `install-from-source <url> --platform ios` | Install from a URL — the VM downloads it (use for EAS artifacts) |
+| `open <appId\|deep-link> --platform ios` | Launch an app (bundle id) or follow an app **deep link** (`exp+slug://…`). A first-time deep link raises a system **"Open in '<app>'?"** dialog — expect it (don't burn a snapshot discovering it) and `press 'label="Open"'` to hand off; it can be slow, so bound it with agent-device's own `--timeout` (e.g. `press 'label="Open"' --timeout 120000`) — **not** a shell `timeout` wrapper (macOS has no `timeout` binary). (Mode C sidesteps this dialog for the Metro-connect link via "Enter URL manually" — see run-your-app.md.) **Not** for the `webPreviewUrl` — that's a browser preview for the user, never the device. |
+| `snapshot -i` | Interactive accessibility tree → `@e1`-style refs |
+| `press <ref\|selector>` | Tap (e.g. `press @e2` or `press 'label="Open"'`). `click <target>` also works |
+| `fill <ref> "text"` | Type into a field |
+| `screenshot <path>` | Capture the screen to a local PNG (downloaded from the daemon) — requires an app to be open (`open` first). On iOS the default is 1x logical points (402x874 on iPhone 17); add `--pixel-density 3` for full resolution |
+| `record start [path]` / `record stop` | Record the screen to a video at the `record start` path (`record stop` takes no path) — use this for **motion** (animations, gestures, transitions, timing), which a single screenshot can't capture |
+| `metro prepare` / `metro reload` | Point a dev client at Metro / reload (Mode C) |
+
+### EAS-specific notes
 
 - **Tap with `press` or `click`.** `tap` is a hidden alias of `press` (not in `help commands`), and older agent-device versions reject it.
 - **`snapshot -i` is slow on iOS** — tens of seconds is normal; wait for it.
@@ -101,38 +116,34 @@ Where argent is weaker than agent-device Mode C — so it's **capable, not as fa
 
 **agent-device** screenshots on iOS simulators default to 1x logical points (402x874 on iPhone 17); pass `--pixel-density 3` for full resolution when you need fine detail or a pixel-diff baseline, so match the capture to the question. From **v0.20.6** it gains the same lever argent has and drops the old one: `screenshot --scale <0.01–1>` proportionally resizes both dimensions (`1` = full resolution), with a token-conscious default via `AGENT_DEVICE_SCREENSHOT_SCALE` (or `screenshotScale` in config) that an explicit `--scale` overrides — keep it unset or `1` for pixel-diff baselines; the former `--max-size` is removed (older calls refused with migration guidance). Verify the version with `agent-device --version`. One caveat for remote sessions: the resize runs on the daemon, so a newer client against an older EAS session daemon can have `--scale` silently ignored and get full-res back.
 
-**Connecting via MCP (Cursor, Claude Code, Codex, and others).** Install the CLI globally first — the package is `@swmansion/argent`, not `argent`:
+**Connecting via MCP (Cursor, Claude Code, Codex, and others).** This path installs a global npm package and changes the agent's MCP configuration, so ask the user before you start it. `simulator:exec argent run …` (above) needs neither. Install the CLI globally first — the package is `@swmansion/argent`, not `argent`:
 
 ```bash
 npm install -g @swmansion/argent
 ```
 
-Then run `argent init --yes` to register the Argent MCP server. Link the session credentials with `argent link` — the recommended path:
+Then run `argent init --yes` to register the Argent MCP server. Link the session credentials with `argent link` — the recommended path. `simulator:exec` loads both values from `.env.eas-simulator`, so the token stays out of the command and your reply:
 
 ```bash
-argent link '<ARGENT_TOOLS_URL>' --token '<ARGENT_AUTH_TOKEN>' --yes
+npx --yes eas-cli@latest simulator:exec sh -c 'argent link "$ARGENT_TOOLS_URL" --token "$ARGENT_AUTH_TOKEN" --yes'
 ```
 
 Reload the agent after linking so its `argent mcp` process picks up the remote session.
 
-**Sandboxed shells** (Claude Code, some CI environments) can't write to `~/.argent/` so `argent link` won't work there. Use env vars in the MCP config file instead — this is argent's highest-precedence resolution and overrides any link:
+**Sandboxed shells** (Claude Code, some CI environments) can't write to `~/.argent/` so `argent link` won't work there. Instead, make the MCP client start argent through `simulator:exec`. It loads `ARGENT_TOOLS_URL` and `ARGENT_AUTH_TOKEN` from `.env.eas-simulator` into argent's environment — argent's highest-precedence resolution, which overrides any link. The config holds no session values, so never copy them into it:
 
 ```json
 {
   "mcpServers": {
     "argent": {
-      "command": "argent",
-      "args": ["mcp"],
-      "env": {
-        "ARGENT_TOOLS_URL": "<ARGENT_TOOLS_URL from simulator:start>",
-        "ARGENT_AUTH_TOKEN": "<ARGENT_AUTH_TOKEN from simulator:start>"
-      }
+      "command": "npx",
+      "args": ["--yes", "eas-cli@latest", "simulator:exec", "argent", "mcp"]
     }
   }
 }
 ```
 
-MCP config file location: `.cursor/mcp.json` (Cursor), `.claude/mcp.json` (Claude Code), `mcp.json` in the Codex project root. It carries a session token — **add it to `.gitignore`**.
+The client must start the server inside the Expo project, where `simulator:exec` finds `.env.eas-simulator`. After you start a new session, restart the MCP server so it reads the new values. MCP config file location: `.cursor/mcp.json` (Cursor), `.claude/mcp.json` (Claude Code), `mcp.json` in the Codex project root.
 
 **Known issues:**
 - `argent init --help` launches an interactive wizard regardless of the flag — use `--yes` to skip it, or read the package source for non-interactive flags.

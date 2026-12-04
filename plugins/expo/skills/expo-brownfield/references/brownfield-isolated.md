@@ -35,7 +35,7 @@ Node and the JS package manager are only needed in the environment that _builds_
 ### Create a new Expo project
 
 ```sh
-npx create-expo-app@latest my-project --template blank@latest
+npx --yes @expo/agent-cli@latest new my-project --template blank@latest
 ```
 
 Use this current stable blank template for a small embedded feature after the [version/toolchain checks](./version-compatibility.md). If host constraints require another SDK, select its published template tag instead. Keep an existing producer and its entry point when present. The project can live in a separate repo or alongside the native app in a monorepo; it does not need to be inside the native project.
@@ -44,7 +44,7 @@ Use this current stable blank template for a small embedded feature after the [v
 
 ```sh
 cd my-project
-npx expo install expo-brownfield
+npx --yes @expo/agent-cli@latest install expo-brownfield
 ```
 
 Check that the plugin registered in `app.json`; add it explicitly if the install command did not update the config (for example, with dynamic app configuration). Defaults derive from your app config.
@@ -92,7 +92,7 @@ To override the auto-generated names, expand the plugin entry in `app.json`:
 
 ### Speed up iOS builds with prebuilt Expo modules
 
-SDK 57 enables precompiled Expo modules by default. For a supported SDK where an explicit opt-in is needed, install `expo-build-properties` with `npx expo install expo-build-properties` and enable its `ios.usePrecompiledModules` so `pod install` downloads each Expo module as a prebuilt `.xcframework` instead of compiling it from source. `build:ios` detects those xcframeworks under `ios/Pods/` and bundles them into the Swift Package output alongside the brownfield framework, React, Hermes, and `ReactNativeDependencies`.
+SDK 57 enables precompiled Expo modules by default. For a supported SDK where an explicit opt-in is needed, install `expo-build-properties` with `npx --yes @expo/agent-cli@latest install expo-build-properties` and enable its `ios.usePrecompiledModules` so `pod install` downloads each Expo module as a prebuilt `.xcframework` instead of compiling it from source. `build:ios` detects those xcframeworks under `ios/Pods/` and bundles them into the Swift Package output alongside the brownfield framework, React, Hermes, and `ReactNativeDependencies`.
 
 ```json
 {
@@ -162,7 +162,7 @@ The plugin's `publishing` option controls where the AAR is published. When unset
 }
 ```
 
-Supported `type` values: `localMaven`, `localDirectory`, `remotePublic`, `remotePrivate`. For private repos, credentials and URL accept either inline strings or `{ "variable": "ENV_VAR_NAME" }` to read from the environment at publish time.
+Supported `type` values: `localMaven`, `localDirectory`, `remotePublic`, `remotePrivate`. For private repos, set `username` and `password` to `{ "variable": "ENV_VAR_NAME" }`, so the plugin reads them from the environment at publish time. Never write a credential value into app config. If a variable is not set, ask the user to set it in their shell or CI secrets. `url` takes a string or the same `{ "variable": ... }` form.
 
 By default, `build:android` runs every declared publication. To pick specific publications or repositories from the command line, use the CLI flags:
 
@@ -253,10 +253,10 @@ Build Debug and Release artifacts separately when the producer requires a single
 
 ### Generate native projects for debugging
 
-To inspect the generated native code, run prebuild **from the separate Expo producer whose native directories are CNG-owned**, never from the consuming host:
+To inspect the generated native code, run prebuild **from the separate Expo producer whose native directories are CNG-owned**, never from the consuming host. Prebuild overwrites the producer's `ios/` and `android/`. Before you run it, check that these directories have no hand edits and no uncommitted changes, and get the user's confirmation:
 
 ```sh
-npx expo prebuild
+npx --yes @expo/agent-cli@latest prebuild
 ```
 
 This creates `android/` and `ios/` directories containing the brownfield wrappers:
@@ -295,7 +295,7 @@ dependencyResolutionManagement {
 
 > **Note:** `mavenLocal()` must be added under `dependencyResolutionManagement`, not the deprecated top-level `allprojects { repositories { ... } }` block.
 
-If the artifact is published to a remote Maven, declare that repository in the same `dependencyResolutionManagement` block instead — credentials follow Gradle's standard `maven { url = uri(...); credentials { username = ...; password = ... } }` form.
+If the artifact is published to a remote Maven, declare that repository in the same `dependencyResolutionManagement` block instead — credentials follow Gradle's standard `maven { url = uri(...); credentials { username = ...; password = ... } }` form. Read the credential values from environment variables or Gradle properties outside the repository, never from literals in the build file.
 
 #### Host app requirements
 
@@ -431,7 +431,7 @@ struct ContentView: View {
 Start Metro in the Expo project:
 
 ```sh
-npx expo start
+npx --yes @expo/agent-cli@latest start
 ```
 
 Build a Debug artifact (`npx expo-brownfield build:ios --debug` on iOS), select it in the host, then build and run the native app in Debug. React Native screens load JS from the Metro dev server over HTTP with full hot reloading. The device or emulator must be able to reach the dev machine — see [./troubleshooting.md](./troubleshooting.md) if Metro connections fail.

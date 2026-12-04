@@ -79,6 +79,9 @@ When a skill triggers, its whole `SKILL.md` loads into the agent's context. Shor
 - Move anything the agent needs only *sometimes* into `references/*.md` and link to it; references
   load on demand.
 - Put reusable validation or fetching logic in `scripts/` instead of long inline command blocks.
+- In runnable shell examples, use `npx --yes eas-cli@latest <command>` instead of bare `eas <command>`.
+  Prose and headings can use `eas <command>` so they match how users ask for help. CI checks this
+  with `bun scripts/check-eas-cli-commands.ts`.
 - One skill = one job. If it grows two distinct triggers, split it (that is why `eas-hosting` and
   `eas-app-stores` are separate skills).
 - Keep skills and references focused on requirements, supported workflows, and instructions.
@@ -144,7 +147,22 @@ run that skill's own validation.
 
 `check-skill-limits.ts` enforces more than the size caps: the naming rule (step 2), the paid
 costs callout (step 4), the Codex agent file (step 7), the `skills.sh.json` grouping (step 8),
-and the feedback block (step 9) all fail CI when violated.
+and the feedback block (step 9) all fail CI when violated. It also enforces the agent CLI rule
+in Conventions below.
+
+## Firegoat evals on pull requests
+
+Every PR that adds or edits an installable skill needs a passing Firegoat eval for each changed skill. Edits to references and scripts count. Apply the `no-eval` PR label to skip the check. Removing the label requests the check again.
+
+CI runs every active eval in Expo's Firegoat workspace with both the `expo-skills-ci` tag and the skill's tag. For example, tag both a navigation case and a deep-linking case with `expo-skills-ci` and `expo-router` to run both when `expo-router` changes. Give each case a descriptive title. The authoring prompt supplies the exact skill tag, including a shortened tag for names over Firegoat's 24-character limit.
+
+If a skill lacks a valid case, the check fails before queuing runs. Copy the [authoring prompt](scripts/firegoat/authoring-prompt.md) from the PR comment into your coding agent. It checks your Firegoat MCP connection and skills, then shows you the user task, expected outcome, pass/fail checks, setup, and any login the task needs. Review the draft before the agent saves it, then select **Re-run jobs** on the Firegoat workflow.
+
+Setup installs every skill under `plugins/` from the exact PR head commit for every agent the skills CLI supports. This includes `expo-overview`, the other Expo and EAS skills, and the experimental skills. Each case runs once with Claude Code and Sonnet 4.6. It checks the trace for activation of its target skill and grades at least one observable task outcome. The PR comment links to each result and names any required checks or end goal that scored zero. Setup errors, unmet checks, and timeouts fail the commit status. Rerunning the Firegoat workflow can retry a finished case on the same commit.
+
+When a case needs an authenticated EAS CLI command, bind the Expo Firegoat workspace's saved credential named `EXPO_TOKEN` to the agent's `EXPO_TOKEN` environment variable with `envCredentials`. Use a token scoped to the test account. Firegoat supplies it to the agent after setup. On a fork or bot-authored PR, a repository writer must review the linked revision and rerun the Firegoat job to authorize that commit to use the token. Cases that need no login run with an empty environment.
+
+The workflow uses the GitHub Actions secret `FIREGOAT_API_KEY` for an Expo Firegoat account with hosted runs enabled. Only the default-branch controller receives the key. To enforce the result before merging, select the `Firegoat skill evals` commit status in the repository's branch rules.
 
 ### Syncing `expo-animation`
 
@@ -157,6 +175,7 @@ preserves this repository's skill name, collaboration notice, and feedback block
 - MIT license for every skill; use `@expo.io` or `@expo.dev` author emails.
 - Do not add a `version` key to `SKILL.md` frontmatter. Official skill validators reject it. Versions live on the plugin manifests.
 - Keep `references/` next to the skill that uses them.
+- Run Expo CLI through the agent CLI: write `npx --yes @expo/agent-cli@latest <command>`, not `npx expo <command>`, `npx expo-doctor` (use `doctor`), or `npx create-expo-app` (use `new`). Web commands stay on Expo CLI: `npx expo export --platform web`, `npx expo serve`, and `npx expo start --web`. A skill whose `allowed-tools` pre-approves Bash also lists `Bash(npx --yes @expo/agent-cli@latest *)`. CI enforces both rules. `expo-animation` is exempt, because it is synced from upstream.
 - Don't broaden a skill's scope or trigger intent when editing it - keep changes focused.
 
 ## Runnable brownfield fixtures
