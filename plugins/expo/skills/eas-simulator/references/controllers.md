@@ -60,15 +60,21 @@ Use `help [topic]`, not `--help`: oclif catches `--help` after `simulator:exec` 
 
 ## Recording download recovery
 
-If downloading a recording through agent-device or argent fails, fetch the recording from **EAS session artifacts**. A controller download failure does not mean the recording was lost. Keep the original EAS session id and query its artifacts:
+If a controller download fails, check the original session's **Artifacts**.
+Use the CLI's dedicated download command for logs, HARs, or crash reports when
+available. For other files or an older CLI, query
+`simulator:get --id "$SESSION_ID" --json` and keep the response private.
+Select the artifact by filename and metadata. Set `DOWNLOAD_URL` to its
+`downloadUrl` without printing it. Set `ARTIFACT_FILENAME` to a local filename
+with the same extension, such as `capture.mp4`, `capture.har`, or `crash.ips`.
 
 ```bash
-npx --yes eas-cli@latest simulator:get --id <session-id> --json
-# Select the recording in artifacts[] by filename/name and metadata; use its downloadUrl:
-curl --fail --location --max-time 600 --output ./capture.mp4 '<downloadUrl>'
+ARTIFACT_DIR=$(mktemp -d) || exit 1
+printf 'url = "%s"\n' "$DOWNLOAD_URL" |
+  curl --fail --location --max-time 600 --output "$ARTIFACT_DIR/${ARTIFACT_FILENAME:?Set a local filename}" -K -
 ```
 
-Use the URL returned by EAS, not a path on the simulator or a controller artifact id. If the recording has not appeared yet, poll the same session with a bounded wait for upload completion. Already-uploaded artifacts can be retrieved after the session stops using its explicit id; they stay until the session is deleted. The `downloadUrl` is stable and needs no auth: each request redirects to a new signed URL that is valid for 1 hour, so if a download fails, request the same `downloadUrl` again. Give the download command more than 10 minutes in the outer runner, increase `--max-time` for larger files, and verify the downloaded video before reporting success.
+Use the artifact URL returned by EAS. If the artifact has not appeared yet, poll the same session with a bounded wait for upload completion. Already-uploaded artifacts can be retrieved after the session stops using its explicit id; they stay until the session is deleted. The `downloadUrl` is stable and needs no auth: each request redirects to a new signed URL that is valid for 1 hour, so if a download fails, request the same `downloadUrl` again. Give the download command more than 10 minutes in the outer runner, increase `--max-time` for larger files, and verify the downloaded file before reporting success.
 
 Source: EAS CLI [simulator:get](https://github.com/expo/eas-cli/blob/main/packages/eas-cli/src/commands/simulator/get.ts) exposes `artifacts[].{id,name,filename,metadata,downloadUrl}`.
 
