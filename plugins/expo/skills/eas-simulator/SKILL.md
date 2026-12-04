@@ -148,14 +148,11 @@ For the full verb set and the `argent` controller alternative, see [references/c
 
 `simulator:control` runs direct actions (`screenshot.capture`, `app.launch`, `app.openUrl`, `appearance.set`, `location.set`) on a running iOS session, without a controller. Read [references/simulator-actions.md](./references/simulator-actions.md) before you run it.
 
-## When the app crashes: device logs and crash reports (iOS)
+## Inspect logs, crashes, and network requests (iOS)
 
-When the app crashes or closes on launch, read the iOS session's device log and crash reports before guessing from screenshots.
-
-- **App logs:** `npx --yes eas-cli@latest simulator:logs`. Start `simulator:logs --follow` **before** you reproduce the problem. After the first 30 minutes of a session, new lines appear only while you follow.
-- **Crash reports:** read them from the preview API URL (`remoteConfig.previewApiUrl` in `simulator:get --json`). That URL carries the session token, so never print it. `simulator:get` includes it only for a session started with `--public-link`; on a default (private) session it is `null`, even with `--cors-origin` or `--frame-ancestor`. On a private session, the user sees crash reports in the browser preview.
-
-Commands, fields, and fallbacks are in [references/logs-and-crashes.md](./references/logs-and-crashes.md).
+- **App logs** Follow `simulator:logs --follow` before reproducing. After the first 30 minutes, new lines appear only while you follow.
+- **Crash reports** See [logs and crashes](./references/logs-and-crashes.md) for live inspection, saved reports, and the browser fallback.
+- **HTTP requests** See [network requests](./references/network-requests.md) for the capture flags, live inspection, and how to download a HAR.
 
 ## Operating principles
 
