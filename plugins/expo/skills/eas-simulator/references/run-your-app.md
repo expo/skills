@@ -59,7 +59,7 @@ Choose the example for the requested platform, then install, launch, and inspect
 npx --yes eas-cli@latest simulator:exec npx agent-device@latest devices --json
 ```
 
-This reports the session runner's devices and booted state. It is different from `simulator:devices`, which lists profiles for creating new sessions. Do not treat a local Xcode inventory or every device inside a runner as the service's supported startup catalog. The iOS start-time `--device` also accepts a Simulator UDID, but it must identify a device on the selected remote runner, not your local machine.
+This reports the session runner's devices and booted state. It is different from `simulator:devices`, which lists profiles for creating new sessions. Do not treat a local Xcode inventory or every device inside a runner as the service's supported startup catalog. The iOS start-time `--device` takes a Simulator name only: a UDID is rejected before the session starts. Pass a name from `simulator:devices`.
 
 **Add a second simulator mid-session:** a session boots only one simulator at start. Use a separate agent-device session for the second one: pass `--session <name> --device "<name>"` (boot takes about 46 seconds), and pass `--session <name>` on each later verb for that device. Passing `--device` in the default session fails with `INVALID_ARGS` "already bound".
 
@@ -68,7 +68,7 @@ npx --yes eas-cli@latest simulator:exec npx agent-device@latest open <bundleId> 
   --platform ios --session ipad --device "iPad Pro 13-inch (M5)" --relaunch
 ```
 
-- ⚠️ The **controller** `--device` takes a **name only** — a UDID returns `DEVICE_NOT_FOUND`; use `--udid` for a UDID. (The start-time CLI `--device` above takes either.)
+- ⚠️ The **controller** `--device` takes a **name only** — a UDID returns `DEVICE_NOT_FOUND`; use `--udid` for a UDID. (The start-time CLI `--device` also takes a name only.)
 - `devices` reports each device's name, kind, and booted state, but **not** its iOS version.
 
 ---
