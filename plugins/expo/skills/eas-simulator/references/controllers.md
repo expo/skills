@@ -82,6 +82,18 @@ Use the URL returned by EAS, not a path on the simulator or a controller artifac
 
 Source: EAS CLI [simulator:get](https://github.com/expo/eas-cli/blob/main/packages/eas-cli/src/commands/simulator/get.ts) exposes `artifacts[].{id,name,filename,metadata,downloadUrl}`.
 
+## Recording device-state metadata
+
+An EAS screen recording (`<id>.mp4`, `metadata.__eas_type: screen-recording`) can
+have a separate `screen-recording-metadata` artifact (`<id>.json`). It can appear
+after the video or be missing if its upload fails. Pair the two by the metadata artifact's `metadata.recordingFilename`,
+which names the matching video. The JSON holds `firstFrameWallClock`, the video size,
+and a `deviceStates` timeline: each entry has `timeMs` from the first frame and the
+device state, such as `orientation` and `contentRect`, plus `screen`, `hingeAngle`,
+and `tableMode` on iPhone Duo. Read folds and rotations against the matching video
+only; a controller's own recording has a different timeline. Older sessions can lack
+the metadata artifact or its `deviceStates`.
+
 ## argent (alternative)
 
 `npx --yes eas-cli@latest simulator:start --type argent` provisions an argent remote session. The connection config it returns is different (`ARGENT_TOOLS_URL` / `ARGENT_AUTH_TOKEN`).
@@ -120,7 +132,7 @@ Where argent is weaker than agent-device Mode C — so it's **capable, not as fa
 
 **System dialogs on argent (e.g. the first-time deep-link "Open in '<app>'?").** argent's UI queries (`describe` / `await-ui-element`) may not see system dialogs / native modals — a screenshot shows the dialog, but element lookups time out. When that happens, argent surfaces a hint with the fix (today that's a `boot-device --force` to switch its AX backend); follow the hint, then locate and tap "Open". There's no single press-with-timeout — you wait for the element, then tap it. Use argent's own command help for the exact tools and flags.
 
-**Recording video on argent (`screen-recording-start`/`stop`).** The gotcha to know: argent **trims static stretches by default**, which drops the very frames you're measuring — turn that off when you care about cadence or timing (see argent's help for the flag). Recordings also carry a burned-in "Argent" watermark that can't be disabled on a hosted session — fine for diagnosis, mind it before sharing publicly. The stop call returns a video already downloaded locally; extract frames with `ffmpeg` (may need installing) to inspect motion frame by frame. The capture samples at ~30fps, so it shows visible jank but can't prove or disprove sub-frame hitches on 60/120Hz content.
+**Recording video on argent (`screen-recording-start`/`stop`).** The gotcha to know: argent **trims static stretches by default**, which drops the very frames you're measuring — turn that off when you care about cadence or timing (see argent's help for the flag). EAS session startup turns off Argent's video watermark (`argent disable video-watermark`). If that fails, the session still starts and only logs a warning, so check the video for a watermark before you share it. The stop call returns a video already downloaded locally; extract frames with `ffmpeg` (may need installing) to inspect motion frame by frame. The capture samples at ~30fps, so it shows visible jank but can't prove or disprove sub-frame hitches on 60/120Hz content.
 
 **Screenshot resolution and token cost.** Screenshots cost context tokens once the agent reads them, so resolution is a real tradeoff. **argent's `screenshot` has two independent levers.** `scale` sets the image resolution and defaults **low** (too coarse to judge layout), so pass a larger scale when you need to **read** the UI. `includeImageInContext:false` keeps an image **out of the agent's context entirely** (zero token cost) — use that for a baseline you'll only **diff** later, and keep *that* one at full resolution so the pixel diff stays accurate. So: scale down images you actually read; drop unread ones with `includeImageInContext`, don't just shrink them. Exact flags and the current default: argent's help.
 
