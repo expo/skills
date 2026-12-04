@@ -1,13 +1,13 @@
 ---
 name: eas-simulator
-description: "Run and control a user's app on a remote iOS/Android simulator with Expo Simulators (also called EAS Simulator). Read before running any `eas simulator:*` commands - it has the current syntax and workflow. Use whenever the user needs a simulator they can't run locally - 'run my app on a cloud simulator', 'use eas simulator to run/install/screenshot my app', 'I'm on Linux/Cursor and need an iOS device', 'no sim on this box / headless CI', 'let an agent click through my app and screenshot it', 'test my dev build on a remote sim with live reload', 'stream a sim to my browser' - even when they don't say 'Expo Simulators', 'EAS Simulator', or 'cloud'. On a host WITHOUT a local simulator (Linux, CI, cloud sandbox) it's the default; on macOS, do NOT auto-trigger for a plain 'run on the simulator' - use it only for a cloud/remote/shareable sim, an iOS version they lack, or an agent-driven session. NOT for local sims (expo run:ios, Xcode, Android Studio), EAS Build/Update, web preview, or physical devices."
+description: "Run, control, and inspect apps on remote iOS simulators or Android emulators with Expo Simulators (EAS Simulator). Read before using eas simulator commands. Use to run a build, drive an app, take screenshots, share a preview, or inspect an existing session for app logs, crash reports, HTTP requests, or HAR files. Use for cloud or headless environments that lack the requested simulator. On macOS, use for remote or shareable sessions, an iOS version that is unavailable locally, or a requested remote agent workflow. Local simulators, physical devices, web previews, and EAS Build or Update use other workflows."
 license: MIT
 allowed-tools: "Bash(npx *eas-cli@*), Bash(npx *agent-device@*), Bash(xcodebuild*), Bash(pod*), Bash(argent *), Bash(ffmpeg*), Bash(npx --yes @expo/agent-cli@latest *)"
 ---
 
 # Expo Simulators
 
-> **EAS service - costs apply.** Sessions count toward your account's pricing and limits and stop at their maximum duration. Stop a session with `eas simulator:stop` when the task is done. See https://expo.dev/pricing for current terms.
+> **EAS service - costs apply.** Sessions count toward your account's pricing and limits and stop at their maximum duration. Stop sessions you create with `eas simulator:stop` when the task is done. See https://expo.dev/pricing for current terms.
 
 Expo Simulators runs a remote iOS simulator or Android emulator on EAS infrastructure that you drive from your machine — from the CLI, from an AI agent (via `agent-device`), and from a browser preview. It's the unlock for **environments that can't run a simulator locally** (Linux boxes, cloud/background agents like Cursor Cloud), and for letting an agent *verify* a change on a real device instead of only reasoning about code.
 
@@ -17,7 +17,7 @@ The `simulator:*` commands need a recent eas-cli, and new flags arrive often —
 
 ## When to use
 
-The frontmatter `description` carries the trigger phrases. In short: use this to get a user's app onto a **cloud** simulator and interact with it — especially from a Mac-less or cloud/sandbox agent. **Not** for local sims (the agent CLI's `dev`, Xcode, Android Studio), store builds/signing (that's EAS Build), or physical devices. For the macOS case, see *Cloud vs local* next.
+Use this skill to run or inspect an app on a remote simulator. If the user names an existing session, start with [inspection](#inspect-logs-crashes-and-network-requests-ios). For a new session, choose the environment first.
 
 ## Cloud vs local: decide this first
 
@@ -25,13 +25,11 @@ The frontmatter `description` carries the trigger phrases. In short: use this to
 - **Generic simulator request:** use a suitable local simulator when available. If the host cannot run the requested simulator (for example, iOS on Linux or a cloud sandbox), use Expo Simulators after checking access. A non-macOS host may still support a local Android emulator.
 - Honor an explicit local choice; hand off to the agent CLI's `dev` / Xcode / Android Studio as appropriate. Clarify only when the requested environment remains ambiguous and affects the task.
 
-When the user asks for Expo Simulators, EAS Simulator, or a cloud simulator, start the session and do the
-requested work without asking again. Stop the session when the work is done. Only check in
-if the user set a limit you would go past, or if the work grows beyond what they asked for.
+If the task needs a new Expo Simulators session, start it and do the requested work. Stop the session you created when the work is done. If the user asks to inspect an existing session, reuse its ID. Check in if the work would exceed the requested scope or limit.
 
 ## Prerequisites
 
-- **Run every `eas` command via `npx --yes eas-cli@latest …`** — guarantees a CLI new enough to have `simulator:*` (a global `eas` is often too old), and `--yes` skips npx's prompt. (Bare `eas` is fine if `eas --version` is current.)
+- **Run `eas` commands via `npx --yes eas-cli@latest …`** to use the current npm release. Check the subcommand's help before using a new command or flag.
 - **Authenticated.** Interactive machine → `npx --yes eas-cli@latest login`. **Cloud sandbox / CI / headless agent has no browser login — set `EXPO_TOKEN`** (expo.dev → Account → Access Tokens) in the env instead. Verify either way with `npx --yes eas-cli@latest whoami`.
 - Run from an Expo **project directory.** A fresh app needs one-time setup: `npx --yes eas-cli@latest init` to create/link the project (when there's no `projectId`), and **set `ios.bundleIdentifier`** in app config if it's missing — a fresh `create-expo-app` often has none, and `prebuild`/`eas build` need it (they prompt or fail without it; e.g. `dev.<owner>.<slug>`). Read current config with `npx --yes @expo/agent-cli@latest config --json` (it may live in `app.config.js`). The first Mode-C run is slow (native build); later runs reuse it.
 - A controller to drive the device. This skill uses **agent-device** (open source, MIT), run on demand via `npx agent-device@latest` — nothing globally installed. **Appium** and **argent** are alternative automation interfaces; `web-preview-only` has no automation interface. See [references/controllers.md](./references/controllers.md).
@@ -150,7 +148,9 @@ For the full verb set and the `argent` controller alternative, see [references/c
 
 ## Inspect logs, crashes, and network requests (iOS)
 
-- **App logs** Follow `simulator:logs --follow` before reproducing. After the first 30 minutes, new lines appear only while you follow.
+Pass the same `--id` to each inspection command. Check the session status first. Use live commands while it runs and download its saved artifacts after it stops.
+
+- **App logs** See [read the device log](./references/logs-and-crashes.md#read-the-device-log) for live following and saved logs.
 - **Crash reports** See [logs and crashes](./references/logs-and-crashes.md) for live inspection, saved reports, and the browser fallback.
 - **HTTP requests** See [network requests](./references/network-requests.md) for the capture flags, live inspection, and how to download a HAR.
 
