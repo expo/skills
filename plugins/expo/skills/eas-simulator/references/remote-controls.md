@@ -26,7 +26,7 @@ Simulator UDID. These are named actions, not an arbitrary remote shell or
 `simctl` interface. Keep using agent-device or another selected controller for
 UI-tree snapshots and element references.
 
-In EAS CLI 28.1.0, quoting or `--` does not make a recognized
+In EAS CLI 28.2.0, quoting or `--` does not make a recognized
 `name=value` token literal text. To send exact text, put it in `params` in a
 saved action file (see below).
 
@@ -58,6 +58,19 @@ printf 'Authorization: Bearer %s\n' "$PREVIEW_TOKEN" | \
 ```
 
 Check `Content-Type`: an older host can return a full-size PNG.
+
+On Android with Device Hub 0.26.0+, the same query works at
+`https://<preview-host>/vendor/serve-emu/api/screenshot`, with the same host and
+token. Device Hub 0.23.1+ returns `X-Expo-Screenshot-Metadata`. Android
+screenshots leave the idle timer running.
+
+To avoid saving an Android screenshot as an artifact, first send a bearer-authenticated
+`GET` to the Android screenshot endpoint. Device Hub 0.28.0+ lists `automation`
+in the JSON `options` array. Only then send a `POST` with
+`Content-Type: application/json` and `{"automation":true}`. Check for
+`X-Expo-Screenshot-Artifact: disabled`. If the probe fails or omits `automation`,
+skip the capture when artifact suppression is required. Older hosts can ignore
+the body and save an artifact.
 
 With serve-sim 0.14.2+, the `X-Expo-Screenshot-Metadata` response header holds
 the returned image's `width`, `height`, and `displayRotation` as JSON. For
