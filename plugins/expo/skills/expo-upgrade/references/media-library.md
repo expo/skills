@@ -20,7 +20,7 @@ Everything else stays top-level and is not in the namespace: `usePermissions`, `
 - **Legacy and `/next`.** Do not change imports from `expo-media-library/legacy` or calls on them. If a file needs both, alias the new one: `import { MediaLibrary as MediaLibraryNext } from 'expo-media-library'`. If a file importing from `expo-media-library` calls legacy methods (`saveToLibraryAsync`, `createAssetAsync`, `getAssetsAsync`, `presentPermissionsPickerAsync`), those are throwing stubs on the root export since SDK 56; move that import to `expo-media-library/legacy` (or migrate to the class API) instead of leaving them as top-level imports. `expo-media-library/next` is an alias for `expo-media-library` and gets the same migration.
 - **Other packages.** Other Expo packages export functions with the same names, for example `requestPermissionsAsync` in `expo-notifications`. Change only the ones imported from `expo-media-library` or `expo-media-library/next`.
 - **Object keys.** The five names also appear as keys of objects, for example in a `jest.mock` factory, a manual mock, component props, or a wrapper object. Do not put the `MediaLibrary.` prefix on a key. `MediaLibrary.presentPermissionsPicker: jest.fn()` is a syntax error. Change the call sites one by one, and leave the keys of the app's own objects and props as they are.
-- **Jest mocks.** Nest the five functions under a `MediaLibrary` key in every `jest.mock('expo-media-library', ...)` factory and in the manual mock at `__mocks__/expo-media-library.*`:
+- **Jest mocks.** Nest only the five functions under a `MediaLibrary` key in every `jest.mock('expo-media-library', ...)` factory and manual mock (`__mocks__/expo-media-library.*`), keeping other exports top-level. When wrapping `jest.requireActual('expo-media-library')`, also spread `...actual.MediaLibrary` inside `MediaLibrary` so unmocked functions stay intact, and update test assertions and `jest.spyOn` calls to the new names:
 
   ```ts
   jest.mock('expo-media-library', () => ({
@@ -28,7 +28,10 @@ Everything else stays top-level and is not in the namespace: `usePermissions`, `
       getPermissions: jest.fn(),
       requestPermissions: jest.fn(),
       presentPermissionsPicker: jest.fn(),
+      addListener: jest.fn(),
+      removeAllListeners: jest.fn(),
     },
+    usePermissions: jest.fn(),
   }));
   ```
 
