@@ -39,7 +39,7 @@ Everything else stays top-level and is not in the namespace: `usePermissions`, `
 
 1. No file imports, calls, or mocks the five deprecated functions at the top level of `expo-media-library` (or `expo-media-library/next`), and no `import * as` star import remains where they are used.
 2. Every member access on the imported `MediaLibrary` namespace (including aliased imports) is one of the five functions in the table.
-3. This search has no hits, except calls that belong to another package or to `expo-media-library/legacy`:
+3. Every hit of this search is a name that does not come from `expo-media-library` or `expo-media-library/next`: another package, `expo-media-library/legacy`, or a function the app defines itself:
 
    ```sh
    grep -rlE "expo-media-library(/next)?['\"]" --include='*.[jt]s' --include='*.[jt]sx' --exclude-dir=node_modules . \
