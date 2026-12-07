@@ -37,8 +37,8 @@ Everything else stays top-level and is not in the namespace: `usePermissions`, `
 
 ## Done when
 
-1. No file imports one of the five SDK 58 names from `expo-media-library`.
-2. Every `MediaLibrary.` member access on the named import is one of the five functions.
+1. No file imports, calls, or mocks the five deprecated functions at the top level of `expo-media-library` (or `expo-media-library/next`), and no `import * as` star import remains where they are used.
+2. Every member access on the imported `MediaLibrary` namespace (including aliased imports) is one of the five functions in the table.
 3. This search has no hits, except calls that belong to another package or to `expo-media-library/legacy`:
 
    ```sh
