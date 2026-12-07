@@ -36,4 +36,10 @@ Everything else stays top-level and is not in the namespace: `usePermissions`, `
 
 1. No file imports one of the five SDK 58 names from `expo-media-library`.
 2. Every `MediaLibrary.` member access on the named import is one of the five functions.
-3. The type check and the tests pass.
+3. This search has no hits, except calls that belong to another package or to `expo-media-library/legacy`:
+
+   ```sh
+   grep -rlE "expo-media-library(/next)?['\"]" --include='*.[jt]s' --include='*.[jt]sx' --exclude-dir=node_modules . \
+     | xargs grep -nE "import \* as \w+ from ['\"]expo-media-library(/next)?['\"]|getPermissionsAsync|requestPermissionsAsync"
+   ```
+4. The type check and the tests pass.
