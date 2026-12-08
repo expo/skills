@@ -43,7 +43,7 @@ Everything else stays top-level and is not in the namespace: `Contact`, `Group`,
 
    ```sh
    grep -rlE "expo-contacts(/next)?['\"]" --include='*.[jt]s' --include='*.[jt]sx' --exclude-dir=node_modules . \
-     | xargs grep -nE "import \* as \w+ from ['\"]expo-contacts(/next)?['\"]|getPermissionsAsync|requestPermissionsAsync|(^|[^.])(addContactsChangeListener|removeAllContactsChangeListeners)\("
+     | xargs grep -nE "import \* as \w+ from ['\"]expo-contacts(/next)?['\"]|getPermissionsAsync|requestPermissionsAsync|(^|[^.])(addContactsChangeListener|removeAllContactsChangeListeners)\(|\w\.(Contacts|Contact|ContactField|Group|Container)\."
    ```
 
 4. The type check and the tests pass.
