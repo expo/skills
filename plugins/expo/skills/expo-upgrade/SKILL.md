@@ -48,6 +48,8 @@ rm -rf node_modules .expo
 watchman watch-del-all
 ```
 
+4. Apply each reference above that covers a package the app uses. Before you finish, check every item in the reference's "Done when" list and run its search command. The search finds files that a manual pass misses, such as `.cjs` and `.mjs` files.
+
 ## Breaking Changes Checklist
 
 - Check for removed APIs in release notes
