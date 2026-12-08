@@ -14,6 +14,7 @@ license: MIT
 - ./references/expo-av-to-video.md -- SDK +55: Migrate video playback from expo-av to expo-video
 - ./references/react-navigation-to-expo-router.md -- SDK +56: Migrate `@react-navigation/*` imports to `expo-router` entry points (codemod + manual mapping)
 - ./references/media-library.md -- SDK +59: `expo-media-library` permission and listener functions moved to the `MediaLibrary` namespace
+- ./references/contacts.md -- SDK +59: `expo-contacts` permission and listener functions moved to the `Contacts` namespace
 
 ## Beta/Preview Releases
 
