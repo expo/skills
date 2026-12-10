@@ -1,6 +1,6 @@
 # Running your app on the remote sim — tested sequences
 
-The remote sim boots blank. You install a **simulator-targeted** build onto the session, then open it. Pick a mode from `SKILL.md`. (Sequences validated against eas-cli 20.3.x + agent-device 0.17.x in mid-2026. Check the relevant subcommand's `--help` before using non-default flags.)
+The remote sim boots blank. You install a **simulator-targeted** build onto the session, then open it. Pick a mode from `SKILL.md`. Check the subcommand's `--help` before you use non-default flags.
 
 In all modes, the session is started the same way and driven through `npx --yes eas-cli@latest simulator:exec`. Replace `dev.example.app` with the app's iOS `bundleIdentifier` (from `app.json` → `ios.bundleIdentifier`), and run from the project directory.
 
@@ -9,21 +9,17 @@ In all modes, the session is started the same way and driven through `npx --yes 
 ## Starting a session (shared by all modes)
 
 ```bash
-# If the dotenv names a session, inspect it first with simulator:get --json. Reuse it when it belongs
-# to this run; stop it only when it is in scope and no longer needed. An IN_PROGRESS session may be
-# intentionally concurrent, so preserve its id/config before resetting the dotenv. Replacing the file
-# does not stop the remote session. Reset only after choosing how to handle the existing session.
+# First handle any session that the dotenv already names (see "The core loop" in SKILL.md).
 printf '# managed by eas-cli\n' > .env.eas-simulator
 
 # Start (the default --out-config-type dotenv writes .env.eas-simulator). It boots the sim + agent-device daemon.
 # --json changes stdout but does not suppress the completed dotenv write; use --out-config-type env for no file.
-# --name is required practice: it labels the session in simulator:list/get and on expo.dev.
-# Describe what the run is for, in the user's terms — see session-names.md.
+# --name labels the session in simulator:list/get and on expo.dev — see session-names.md.
 npx --yes eas-cli@latest simulator:start --platform ios --type agent-device --non-interactive \
   --name "Checkout flow screenshots"
 ```
 
-`start`'s own poll is unreliable, so confirm liveness with a bounded loop (boot is ~90s–15min). `get`/`exec`/`stop` default to the session in `.env.eas-simulator`, so you can omit `--id`:
+The wait in `start` can miss a ready session, so confirm readiness with a bounded loop (boot takes about 90 s to 15 min). `get`/`exec`/`stop` default to the session in `.env.eas-simulator`, so you can omit `--id`:
 
 ```bash
 # Poll up to ~16 min; IN_PROGRESS + remoteConfig = live; a terminal status = failed boot (stop + restart).
@@ -35,7 +31,7 @@ for i in $(seq 1 64); do
 done
 ```
 
-If you need the id explicitly, it's `EAS_SIMULATOR_SESSION_ID` in `.env.eas-simulator`. `start` also prints a `webPreviewUrl` (browser preview on iOS and Android; `remoteConfig.previewUrl` for `web-preview-only` sessions — surface it per the SKILL.md "watch it live" rules) and a job-run URL. Once live, the session env is in `.env.eas-simulator`, so `simulator:exec` works.
+If you need the id explicitly, it's `EAS_SIMULATOR_SESSION_ID` in `.env.eas-simulator`. `start` also prints a `webPreviewUrl` (browser preview on iOS and Android; `remoteConfig.previewUrl` for `web-preview-only` sessions — hand it over per *Preview links* in SKILL.md) and a job-run URL. Once live, the session env is in `.env.eas-simulator`, so `simulator:exec` works.
 
 ## Targeting a device — iPad, or several at once
 
@@ -68,7 +64,7 @@ npx --yes eas-cli@latest simulator:exec npx agent-device@latest open <bundleId> 
   --platform ios --session ipad --device "iPad Pro 13-inch (M5)" --relaunch
 ```
 
-- ⚠️ The **controller** `--device` takes a **name only** — a UDID returns `DEVICE_NOT_FOUND`; use `--udid` for a UDID. (The start-time CLI `--device` above takes either.)
+- The controller `--device` takes a name only; a UDID returns `DEVICE_NOT_FOUND`, so use `--udid` for a UDID. (The start-time CLI `--device` above takes either.)
 - `devices` reports each device's name, kind, and booted state, but **not** its iOS version.
 
 ---
@@ -103,9 +99,9 @@ The `install` here **uploads** the (~90MB) `.app` to the remote daemon over the 
 
 ## Mode B — EAS build (the VM downloads it; no credentials)
 
-**Explicit-only** (see the SKILL.md mode picker): a *static* EAS artifact for CI/sharing, or when the user names an existing EAS build. For no-Mac **live** iteration use Mode C with an EAS dev-client build (see Mode C below), not this. **Simulator builds are unsigned, so EAS asks for no credentials.**
+Use this mode for a static EAS artifact for CI or sharing, or when the user names an existing EAS build. For live iteration without a Mac, use Mode C with an EAS dev-client build. Simulator builds are unsigned, so EAS asks for no credentials.
 
-⚠️ **Check for an existing build first.** Before triggering a new build, check if a fingerprint-matched one already exists — it saves ~15-20 min:
+Check for an existing build first. A fingerprint-matched build saves the ~15-20 min build:
 
 ```bash
 npx --yes eas-cli@latest build:list --platform ios --profile <your-sim-profile> --status finished --json | \
@@ -114,7 +110,7 @@ npx --yes eas-cli@latest build:list --platform ios --profile <your-sim-profile> 
 
 If one matches, skip straight to step 3 with its artifact URL.
 
-⚠️ **Order matters:** build FIRST, `start` the session LAST. The build takes ~15-20 min and a session left idle that long times out (`ERR_NGROK_3200`) — don't `start` until you have the artifact URL.
+Build first and start the session last. The build takes ~15-20 min, and a session left idle that long times out (`ERR_NGROK_3200`).
 
 ```bash
 # 1. Find or create a simulator build profile in eas.json.
@@ -137,7 +133,7 @@ npx --yes eas-cli@latest simulator:exec npx agent-device@latest screenshot ./sho
 npx --yes eas-cli@latest simulator:stop          # omit --id → stops the dotenv session
 ```
 
-**Build freshness:** reuse only a build whose **fingerprint matches current source** (`npx --yes eas-cli@latest build:list --platform ios --json`, or `get-build` by fingerprint per Callstack's public `eas-agent-device` workflow); otherwise **rebuild** or use Mode C. Tell the user which build you used. (Why this matters → SKILL.md "Reusing an existing build" caveat.)
+**Build freshness:** reuse only a build whose fingerprint matches the current source (`npx --yes eas-cli@latest build:list --platform ios --json`); otherwise build again or use Mode C. Tell the user which build you used. The reason is in *Running the user's app* in SKILL.md: a static build shows the code from build time.
 
 ---
 
@@ -145,19 +141,17 @@ npx --yes eas-cli@latest simulator:stop          # omit --id → stops the doten
 
 The agentic edit-and-see loop: a **dev (Debug) build** loads JS from your **Metro** over a tunnel, so edits appear on the remote sim via Fast Refresh. Two ways to connect the dev client to Metro:
 
-- **Method 1 (recommended, eas-cli ≥ 22.4.0):** launch at session start — `simulator:start` installs the build, applies launch-args, and opens the Metro URL in one command, and the "Open in?" dialog is auto-handled. Needs a **remote** build source (`--build-id`, `--build-fingerprint`, `--application-archive-url`, or `--expo-go`); a local `.app` can't be passed here. `--build-fingerprint` selects the most recent finished, non-expired build with that hash (iOS: it must be a simulator build; Android: any distribution type can match, so use an APK profile). An iOS `--application-archive-url` must be a `.tar.gz` or `.tgz` that contains a `.app` (`.zip`, `.app.zip`, and `.ipa` fail); Android needs an `.apk`.
-- **Method 2 (fallback):** drive the connect with the controller — for a **local `.app`** build, or eas-cli < 22.4.0.
-
-⚠️ **Don't install a release build as a "quick interim" and screenshot it** — it shows stale, build-time code. Use a dev build + Metro; screenshot only after the dev client is connected.
+- **Method 1 (recommended):** launch at session start — `simulator:start` installs the build, applies launch-args, and opens the Metro URL in one command, and the "Open in?" dialog is auto-handled. Needs a **remote** build source (`--build-id`, `--build-fingerprint`, `--application-archive-url`, or `--expo-go`); a local `.app` can't be passed here. `--build-fingerprint` selects the most recent finished, non-expired build with that hash (iOS: it must be a simulator build; Android: any distribution type can match, so use an APK profile). An iOS `--application-archive-url` must be a `.tar.gz` or `.tgz` that contains a `.app` (`.zip`, `.app.zip`, and `.ipa` fail); Android needs an `.apk`.
+- **Method 2:** drive the connect with the controller — for a local `.app` build, which Method 1 cannot take.
 
 ### Get a dev-client build (either method needs one)
 
-- **Local (Mac):** `npx --yes @expo/agent-cli@latest install expo-dev-client`; `npx --yes @expo/agent-cli@latest prebuild --platform ios --clean` (set `ios.bundleIdentifier` first); `( cd ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install )`; then `xcodebuild -workspace ios/<App>.xcworkspace -scheme <App> -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build-debug build` → `ios/build-debug/Build/Products/Debug-iphonesimulator/<App>.app`. A local `.app` → **Method 2 only**.
+- **Local (Mac):** `npx --yes @expo/agent-cli@latest install expo-dev-client`; `npx --yes @expo/agent-cli@latest prebuild --platform ios --clean` (set `ios.bundleIdentifier` first); `( cd ios && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install )`; then `xcodebuild -workspace ios/<App>.xcworkspace -scheme <App> -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build-debug build` → `ios/build-debug/Build/Products/Debug-iphonesimulator/<App>.app`. A local `.app` works with Method 2 only.
 - **EAS (no Mac, or to use Method 1):** ensure a profile with `developmentClient: true` + `ios.simulator: true`, then `npx --yes eas-cli@latest build --platform ios --profile <dev-sim> --non-interactive`. Note the **build id** (Method 1's `--build-id`) or the artifact URL. Reuse a fingerprint-matched build to skip the ~15-20 min.
 
 ### Method 1 — launch at session start (recommended)
 
-⚠️ **Metro FIRST, then `simulator:start`** — the runner opens `--open-url` during startup, with no retry.
+Start Metro before `simulator:start`: the runner opens `--open-url` once during startup and does not retry.
 
 ```bash
 # 1. Start Metro with a tunnel on your own free port (tunnel-backend details at the end of this mode).
@@ -167,7 +161,7 @@ EXPO_UNSTABLE_TUNNEL_V2=1 npx --yes @expo/agent-cli@latest start --tunnel --port
 
 # 2. Start the session AND install+launch+open the app in one command (--launch-arg = one token per flag):
 #    Dev client: --build-id <id>, --open-url <scheme>://expo-development-client/?url=https://<manifest-host>
-#                (scheme = app.json `scheme`, NOT the slug; URL-encode the inner url if it has a path/query)
+#                (scheme = app.json `scheme`, not the slug; URL-encode the inner url if it has a path/query)
 #    Expo Go:    --expo-go instead of --build-id, and --open-url exp://<manifest-host>  (no port; https opens Safari)
 npx --yes eas-cli@latest simulator:start --platform ios --build-id <BUILD_ID> \
   --launch-arg "-EXDevMenuIsOnboardingFinished" --launch-arg "1" \
@@ -176,18 +170,18 @@ npx --yes eas-cli@latest simulator:start --platform ios --build-id <BUILD_ID> \
   --open-url "<scheme>://expo-development-client/?url=https://<manifest-host>" \
   --non-interactive --name "Coin flip live edits"
 #    The app installs, launches with the launch-args (onboarding/dev-menu/gear suppressed), and opens the URL.
-#    The "Open in '<app>'?" dialog is auto-bypassed (the CLI writes the scheme approval) and the approval
-#    persists session-wide — so NO `alert accept` is needed, here or for later controller opens.
-#    `start` prints NOTHING about the install/launch — confirm from Metro's `iOS Bundled …` line.
+#    The CLI approves the scheme, so the "Open in '<app>'?" dialog does not appear, here or for later
+#    controller opens in this session. No `alert accept` is needed.
+#    `start` prints nothing about the install or launch; confirm from Metro's `iOS Bundled …` line.
 
-# 3. To screenshot/drive, ATTACH the controller once — the CLI launch makes NO agent-device session, so a bare
-#    `screenshot` fails `SESSION_NOT_FOUND`. `open --foreground` attaches without relaunching:
+# 3. To screenshot or drive, attach the controller once. The CLI launch makes no agent-device session, so a bare
+#    `screenshot` fails with SESSION_NOT_FOUND. `open --foreground` attaches without relaunching:
 npx --yes eas-cli@latest simulator:exec npx agent-device@latest open <bundleId> --foreground --platform ios
 npx --yes eas-cli@latest simulator:exec npx agent-device@latest screenshot ./live.png
-#    VERIFY it's the REMOTE sim, not a silent local-sim fallback (agent-device falls back to a LOCAL sim with no
-#    error when the dotenv lacks remote config → believable but WRONG screenshots). Decisive tells: `simulator:get
-#    --json` returns the id `start` printed, AND the attach's "Session state:" path is under /Users/expo/ (remote
-#    VM), not /Users/<you>/ (your Mac). The `sessions/` vs `remote-diagnostics/` directory name is NOT reliable.
+#    Confirm that this is the remote sim: when the dotenv lacks remote config, agent-device falls back to a local
+#    sim with no error, and the screenshots look plausible but are wrong. Signs of the remote sim: `simulator:get
+#    --json` returns the id that `start` printed, and the attach's "Session state:" path is under /Users/expo/
+#    (remote VM), not /Users/<you>/. The `sessions/` vs `remote-diagnostics/` directory name is not a reliable sign.
 
 # 4. Fast Refresh: edit a source file → it hits the remote sim with no reload. Screenshot again to confirm.
 # 5. Stop: npx --yes eas-cli@latest simulator:stop   # then kill the Metro process
@@ -195,7 +189,7 @@ npx --yes eas-cli@latest simulator:exec npx agent-device@latest screenshot ./liv
 
 ### Method 2 — drive the connect with the controller (fallback)
 
-For a **local `.app`** (can't be passed to `--build-id`) or **eas-cli < 22.4.0**. Start a plain session (see "Starting a session"), install the build, then deep-link the dev client:
+For a local `.app`, which `--build-id` cannot take. Start a plain session (see "Starting a session"), install the build, then deep-link the dev client:
 
 ```bash
 # install: a local .app uploads over the tunnel; an EAS artifact uses install-from-source (VM downloads it):
@@ -203,7 +197,7 @@ npx --yes eas-cli@latest simulator:exec npx agent-device@latest install <bundleI
 #   (EAS artifact instead:  install-from-source "https://expo.dev/artifacts/eas/<hash>.tar.gz" --platform ios)
 
 # connect: `open <bundleId> <devClientURL>` deep-links into the bundle, skipping the launcher UI. Assemble
-# <devClientURL> from the app's SCHEME (app.json `scheme`, NOT the slug): <scheme>://expo-development-client/?url=https://<manifest-host>
+# <devClientURL> from the app's scheme (app.json `scheme`, not the slug): <scheme>://expo-development-client/?url=https://<manifest-host>
 npx --yes eas-cli@latest simulator:exec npx agent-device@latest open <bundleId> "<devClientURL>" --platform ios --relaunch \
   --launch-args "-EXDevMenuIsOnboardingFinished" --launch-args "1" \
   --launch-args "-EXDevMenuShowsAtLaunch" --launch-args "0" \
@@ -243,8 +237,8 @@ Source: Expo CLI's [AsyncWsTunnel.ts](https://github.com/expo/expo/blob/main/pac
 
 #### Backend selection
 
-Start Metro on your OWN free port — each run gets its own tunnel URL, so never fight for or kill :8081 (#133's rule). BOTH backends accept ANY `--port`:
+Start Metro on your own free port. Each run gets its own tunnel URL, so do not compete for or stop the server on :8081. Both backends accept any `--port`:
 - **ws-tunnel v2 (account-signed):** `EXPO_UNSTABLE_TUNNEL_V2=1` — signed URL for your EAS account, `on.expo.app` host, and the path for robot/EXPO_TOKEN/cloud agents (plain ngrok is blocked for them). Needs login / an EAS-linked project; if the signed URL fails, the CLI says to unset the flag and use ngrok.
 - **ngrok (plain `--tunnel`, no flag):** `<host>.exp.direct` host; blocked for robot/EXPO_TOKEN users.
 
-The ONLY 8081 lock is the LEGACY ws-tunnel path — hit WITHOUT the v2 account URL (an older CLI where the flag no-ops, or `EXPO_FORCE_WEBCONTAINER_ENV=1`). Do NOT set `EXPO_FORCE_WEBCONTAINER_ENV` to "fix" a port — it forces that legacy path and locks you to 8081. On an older CLI (e.g. expo 56) the v2 flag no-ops and you get ngrok on your chosen port (verified: expo 56.0.3 → ngrok on :8083).
+Only the legacy ws-tunnel path is locked to 8081. You get it without the v2 account URL: on an older Expo CLI where the flag does nothing, or with `EXPO_FORCE_WEBCONTAINER_ENV=1`. Do not set `EXPO_FORCE_WEBCONTAINER_ENV` to fix a port, because it forces that legacy path. On an older Expo CLI (for example, expo 56), the v2 flag does nothing and you get ngrok on your chosen port.
