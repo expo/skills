@@ -114,7 +114,7 @@ npx --yes eas-cli@latest build:list --platform ios --profile <your-sim-profile> 
 
 If one matches, skip straight to step 3 with its artifact URL.
 
-⚠️ **Order matters:** build FIRST, `start` the session LAST. The build takes ~15-20 min and a session left idle that long times out (`ERR_NGROK_3200`) — don't `start` until you have the artifact URL.
+⚠️ **Order matters:** build FIRST, `start` the session LAST. Building can consume much of the session's maximum duration. Don't `start` until you have the artifact URL.
 
 ```bash
 # 1. Find or create a simulator build profile in eas.json.
