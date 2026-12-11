@@ -21,7 +21,7 @@ license: MIT
 
 Beta versions are published under the `@next` tag. The version can have a `-preview` suffix (e.g., `55.0.0-preview.2`) or no suffix (e.g., `59.0.0`), so do not use the suffix to detect a beta.
 
-Check if an SDK version is beta: https://exp.host/--/api/v2/versions (`sdkVersions["<version>"].beta` is `true`), or compare the `next` and `latest` tags from `npm view expo dist-tags`
+Check if an SDK version is beta: https://exp.host/--/api/v2/versions (`sdkVersions["<version>"].beta` is `true`), or check `npm view expo dist-tags` (`next` is newer than `latest`)
 
 ```bash
 npx --yes @expo/agent-cli@latest install expo@next --fix  # install beta
