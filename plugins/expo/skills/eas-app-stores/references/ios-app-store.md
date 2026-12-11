@@ -325,7 +325,7 @@ For a checked-in Swift app, the equivalent declaration belongs in its native Inf
 
 ### `CANNOT_SUBMIT_MISSING_REGULATED_MEDICAL_DEVICE_APP_DECLARATION`
 
-Adding a version to a review submission returns 409 with this code until the app declares whether it is a regulated medical device, including apps with no health features. The account owner answers it in App Store Connect under App Information → App Compliance → Regulated Medical Device; then add the version to the submission again.
+Adding a version to a review submission returns 409 with this code until the app declares its regulated medical device status. Apple requires the declaration for Health & Fitness or Medical apps and for apps whose age rating declares frequent medical or treatment information. The Account Holder or an Admin answers it in App Store Connect under App Information → Declare Regulated Medical Device; then add the version to the submission again.
 
 ### `ITMS-90186 Invalid Pre-Release Train` with `ITMS-90062`
 
