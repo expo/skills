@@ -29,7 +29,7 @@ Example:
 | Field | Description |
 |-------|-------------|
 | `platforms` | Array of supported platforms. Valid values include `android`, `apple`, `web`, and `devtools`. You can also use granular Apple platforms such as `ios`, `macos`, and `tvos`, but `apple` is preferred when one Swift module supports multiple Apple targets. |
-| `apple.modules` | Swift module class names |
+| `apple.modules` | Swift module class names. Without this list, autolinking scans the Swift files for `public` `@ExpoModule` classes (Expo Modules API 2.0, SDK 59 and later). A list, even an empty one, turns off the scan, so it must then name every module class. |
 | `apple.appDelegateSubscribers` | Swift AppDelegate subscriber class names |
 | `android.modules` | Fully-qualified Kotlin module class names (package + class) |
 

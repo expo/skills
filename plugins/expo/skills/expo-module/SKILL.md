@@ -1,6 +1,6 @@
 ---
 name: expo-module
-description: Guide for creating and writing Expo native modules and views using the Expo Modules API (Swift, Kotlin, TypeScript). Covers module definition DSL, native views, shared objects, config plugins, lifecycle hooks, autolinking, and type system. Use when building or modifying native modules for Expo. Not for migrating an existing Swift module from the definition DSL to the Expo Modules API 2.0 macros; use expo-migrate-module (from the expo-experiments plugin) for that.
+description: Guide for creating and writing Expo native modules and views using the Expo Modules API (Swift, Kotlin, TypeScript). Covers module definition DSL, the Expo Modules API 2.0 Swift macros for iOS (@ExpoModule, @JS, @Event, @SharedObject, @Record), native views, shared objects, config plugins, lifecycle hooks, autolinking, and type system. Use when building or modifying native modules for Expo. Not for migrating an existing Swift module from the definition DSL to the Expo Modules API 2.0 macros; use expo-migrate-module (from the expo-experiments plugin) for that.
 license: MIT
 ---
 
@@ -27,11 +27,21 @@ Consult these resources as needed:
 references/
   create-expo-module.md      Scaffolding and add-platform-support workflow, defaults, and quirks
   native-module.md           Module definition DSL: Name, Function, AsyncFunction, Property, Constant, Events, type system, shared objects
+  modules-api-2.md           Expo Modules API 2.0 for iOS: @ExpoModule, @JS, @Event, @SharedObject, @JSClass, @Record, @Union, threads, typegen, experimental views
   native-view.md             Native view components: View, Prop, EventDispatcher, view lifecycle, ref-based functions
   lifecycle.md               Lifecycle hooks: module, iOS app/AppDelegate, Android activity/application listeners
   config-plugin.md           Config plugins: modifying Info.plist, AndroidManifest.xml, reading values in native code
   module-config.md           expo-module.config.json fields, file placement, and autolinking behavior
 ```
+
+## Choose the API
+
+The Expo Modules API has two ways to write the native side:
+
+- **Module definition DSL**: a `definition()` function with `Name`, `Function`, `AsyncFunction`, `View`, and other components. It is stable. Use it for Android (Kotlin), and for modules that already use it.
+- **Expo Modules API 2.0**: Swift macros (`@ExpoModule`, `@JS`, `@Event`) on plain declarations. It is a **beta** in SDK 59 and later, and its API can still change. Use it for iOS (Swift) when the user asks for it or the module already uses it. On SDK 59 or later, you can suggest it for a new iOS module. Check the version with `npm ls expo` or the lockfile: it needs `expo` 59.0.0 or later.
+
+With API 2.0 on iOS, keep the Android side on the DSL. Give both platforms the same module name and the same JavaScript API. See "Expo Modules API 2.0 (iOS)" below.
 
 ## Quick Start
 
@@ -140,6 +150,44 @@ export function hello(name: string): string {
 ```
 
 Note: iOS uses just the class name; Android uses the fully-qualified class name (package + class). See `references/module-config.md` for all fields.
+
+## Expo Modules API 2.0 (iOS)
+
+Read [references/modules-api-2.md](references/modules-api-2.md) before you write a 2.0 module. The short form:
+
+```swift
+import ExpoModulesCore
+
+@Record
+struct ProgressEvent {
+  var percent: Double
+}
+
+@ExpoModule("MyModule")
+public final class MyModule: Module {
+  @JS
+  func hello(name: String) -> String {
+    "Hello \(name)!"
+  }
+
+  // Long work: .concurrent runs the body off the JavaScript thread.
+  @JS(.concurrent)
+  func downloadAsync(url: URL) async throws -> String {
+    // ...
+  }
+
+  // JavaScript listens to "progress": the name drops the "on" prefix.
+  @Event
+  var onProgress: (ProgressEvent) -> Void
+}
+```
+
+- Scaffold with `create-expo-module`. Then remove the `apple` object with its `modules` list from `expo-module.config.json`, so autolinking finds the `@ExpoModule` class. Keep `android.modules`.
+- Make the module class `public`, and do not add `Name(...)` or `definition()` for the 2.0 members.
+- An `async` `@JS` function returns a promise, but it starts on the JavaScript thread. Use `@JS(.concurrent)` for long work, and `@MainActor` for main-thread work.
+- After each change, run `npx --no-install expo-modules swift:check ios`. Generate the TypeScript types with `npx --no-install expo-modules typegen`.
+- Views (`@ExpoView`, `@ViewProps`, `@ViewState`) are **experimental**. Use the DSL for views unless the user asks for 2.0 views.
+- To migrate an existing DSL module to 2.0, use the `expo-migrate-module` skill.
 
 ## Submitting Feedback
 If this skill has an error, or misleading or outdated information, tell the user and offer to report it to Expo. A report is optional, and the user decides. Do not send a report before the user agrees.
