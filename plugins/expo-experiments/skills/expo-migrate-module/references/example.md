@@ -72,7 +72,7 @@ The observable contract to preserve:
 
 ## Intermediate: mixed mode
 
-SDK 58 core supports everything used above: `@ExpoModule`, `@JS` functions/properties/constants, async `@JavaScriptActor`, `@JS(.concurrent)`, `@Record`, default async `@Event`, and the module lifecycle hooks. One member still needs a decision, by semantics rather than support: `clearCache` has a body that blocks and never suspends, and a 1.0 `AsyncFunction` runs it on a background queue automatically, while a 2.0 async member starts on the JS actor. Migrating it as-is would move blocking I/O onto the JS thread, so it stays in the DSL until its group is migrated deliberately.
+SDK 59 core supports everything used above: `@ExpoModule`, `@JS` functions/properties/constants, async `@JavaScriptActor`, `@JS(.concurrent)`, `@Record`, default async `@Event`, and the module lifecycle hooks. One member still needs a decision, by semantics rather than support: `clearCache` has a body that blocks and never suspends, and a 1.0 `AsyncFunction` runs it on a background queue automatically, while a 2.0 async member starts on the JS actor. Migrating it as-is would move blocking I/O onto the JS thread, so it stays in the DSL until its group is migrated deliberately.
 
 The record migrates first because it is a pure data type and the function that consumes it depends on it. Its shape is already correct, so migration is just verifying each field decodes: `url`, `retries`, `label` all map cleanly, so `@Record` stays as-is (it was already using the macro here).
 
@@ -102,8 +102,10 @@ public final class DownloaderModule: Module {
   var volume: Double = 1
 
   // Read-only from JS, evaluated at the first read and cached, like the 1.0 Constant.
-  @JS
-  lazy var buildInfo = computeBuildInfo()
+  @JS(.cached)
+  var buildInfo: String {
+    computeBuildInfo()
+  }
 
   @JS
   func download(options: DownloadOptions) async throws -> String {
@@ -143,7 +145,7 @@ Notes on the choices, each traceable to `migration-map.md`:
 - `Name("Downloader")` moved into `@ExpoModule("Downloader")`; the custom name is carried explicitly, never dropped.
 - `@Event("onProgress")` uses the explicit wire name to avoid the `on`-stripping default; the untyped dictionary became a typed `ProgressEvent`.
 - The duplicate `private var volume` field was removed once `@JS var volume` became the single source of truth. Watch for this: a 1.0 backing field plus a migrated `@JS var` of the same name is a double-declaration.
-- `Constant("buildInfo")` became `@JS lazy var buildInfo`. Both evaluate at the first read from JS and cache the value, so the evaluation time does not change. A `@JS let` would evaluate when the module is created.
+- `Constant("buildInfo")` became `@JS(.cached) var buildInfo`. Both evaluate at the first read from JS and cache the value, so the evaluation time does not change. A `@JS let` would evaluate when the module is created.
 - `OnStartObserving`/`OnStopObserving` became the `didStartListening(event:)`/`didStopListening(event:)` hooks, with `public override` because the class inherits `Module` and is `public`. The 1.0 hooks were module-wide, so the event argument is ignored.
 - `definition()` remains but now holds only the queue-sensitive `clearCache`. It is not deleted because it is non-empty.
 - The class name did not change, so the package's `expo-module.config.json` entry (`"apple": { "modules": ["DownloaderModule"] }`) stays valid and is left as it is.
@@ -180,8 +182,10 @@ public final class DownloaderModule: Module {
   @JS
   var volume: Double = 1
 
-  @JS
-  lazy var buildInfo = computeBuildInfo()
+  @JS(.cached)
+  var buildInfo: String {
+    computeBuildInfo()
+  }
 
   @JS
   func download(options: DownloadOptions) async throws -> String {
@@ -210,4 +214,4 @@ public final class DownloaderModule: Module {
 
 `definition()` is gone only because it was empty and `@ExpoModule("Downloader")` preserves the resolved name. If any member had stayed blocked or unverified, the mixed-mode form above is the correct place to stop, not a broken end state.
 
-`.concurrent` sends the module off the JS thread, so in Swift 6 language mode the class needs `@unchecked Sendable`, as the `.concurrent` constraints in `migration-map.md` describe. The off-thread body reads only `cacheDirectory`, so the conformance is safe as long as `cacheDirectory` does not change. `volume` stays on the JS thread.
+`.concurrent` sends the module off the JS thread. `@ExpoModule` adds the `@unchecked Sendable` conformance that this needs, as the `.concurrent` constraints in `migration-map.md` describe, so the compiler does not check the state of the module. The off-thread body reads only `cacheDirectory`, so this is safe as long as `cacheDirectory` does not change. `volume` stays on the JS thread.
