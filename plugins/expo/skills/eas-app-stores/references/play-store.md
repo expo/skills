@@ -168,6 +168,18 @@ Increment `versionCode` in `app.json` or use `autoIncrement: true` in `eas.json`
 
 Check access to the selected app and requested track, and report the missing permission to the account owner. Adjust permissions only within an explicitly requested account-setup task; the error itself does not authorize a role change. Do not grant production-release access to solve a testing-track permission error.
 
+### Content rating or target audience can't be started
+
+Play Console unlocks these declarations only after **App access** (sign-in details) is saved. Complete it first.
+
+### "Create and publish a release" is locked
+
+The production track stays locked until every task in the dashboard's "Set up your app" list is complete. Personal developer accounts created after November 2023 must also finish a closed test with at least 12 testers for 14 days; organisation accounts are exempt.
+
+### Rejected for missing sign-in credentials
+
+If App access says part of the app is restricted, reviewers need a working username, **password**, and instructions. Reviewers can't receive email or SMS codes, so for one-time-code sign-in, provide a fixed review code.
+
 ### "APK not acceptable"
 
 Play Store requires AAB (Android App Bundle) for new apps:

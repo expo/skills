@@ -323,6 +323,14 @@ Review the app's actual encryption use and complete Apple's export-compliance re
 
 For a checked-in Swift app, the equivalent declaration belongs in its native Info.plist as `ITSAppUsesNonExemptEncryption`. Use the value appropriate to the app; changing app.json alone does not update its native plist.
 
+### `CANNOT_SUBMIT_MISSING_REGULATED_MEDICAL_DEVICE_APP_DECLARATION`
+
+Adding a version to a review submission returns 409 with this code until the app declares its regulated medical device status. Apple requires the declaration for Health & Fitness or Medical apps and for apps whose age rating declares frequent medical or treatment information. The Account Holder or an Admin answers it in App Store Connect under App Information → Declare Regulated Medical Device; then add the version to the submission again.
+
+### `ITMS-90186 Invalid Pre-Release Train` with `ITMS-90062`
+
+The marketing version was already approved, so its train is closed to new builds. Raise `expo.version` in app config and rebuild. `appVersionSource: "remote"` with `autoIncrement` only raises the build number, not the version string.
+
 ### "Invalid provisioning profile"
 
 Check the selected team, bundle ID, entitlements, and profile expiry against the build configuration. Have the account owner resolve an invalid profile through the official credential flow privately. A failed build does not authorize revoking or replacing valid signing credentials.
