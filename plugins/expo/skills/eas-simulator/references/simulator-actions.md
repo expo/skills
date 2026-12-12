@@ -1,6 +1,6 @@
 # Simulator actions (iOS)
 
-`simulator:control` runs direct actions on a running iOS session through its preview host. Use **eas-cli 25.2.0+** with an iOS session whose host advertises an action catalog (`serve-sim` 0.10.0+). It works with every iOS session type, including `web-preview-only`, and uses the authenticated session query so private previews work without `--public-link` or copying a token. `simulator:control` has no accessibility tree: to find and press elements by label, use a controller. Android sessions are not supported by `simulator:control`; use the session's controller instead.
+`simulator:control` runs direct actions on a running iOS session through its preview host. Use **eas-cli 25.2.0+** with an iOS session whose host advertises an action catalog (`serve-sim` 0.10.0+). It works with every iOS session type, including `web-preview-only`, and uses the authenticated session query so private previews work without `--public-link` or copying a token. `simulator:control` has no accessibility tree: to find and press elements by label, use a controller. Android sessions are not supported by `simulator:control`; use the session's controller instead (or see [Preview screenshot API (iOS and Android)](#preview-screenshot-api-ios-and-android) for HTTP screenshot options and artifact suppression).
 
 ```bash
 npx --yes eas-cli@latest simulator:control --id <id> --json                # action catalog: descriptions, argument order, properties
@@ -42,7 +42,7 @@ npx --yes eas-cli@latest simulator:control reduceMotion.set on --id <session-id>
 
 `--output` is a local file path on your computer whose parent directory must exist; existing files are overwritten. Without `--output`, a single `screenshot.capture` command uses a generated filename in the current directory (imported `screenshot.capture` actions still require `output`). Base64 file actions such as `app.file.read` also require `--output`.
 
-### Preview screenshot API (iOS)
+### Preview screenshot API (iOS and Android)
 
 For ordinary captures with `agent-device`, its default iOS screenshot uses logical points, while `simulator:control screenshot.capture` saves a full-size PNG and rejects image options. To request a smaller JPEG without a controller, use the preview host HTTP API (`serve-sim` 0.14.0+):
 
@@ -62,6 +62,12 @@ Inspect `./shot.headers`: check `Content-Type` because an older host can ignore 
 With `serve-sim` 0.14.2+, the `X-Expo-Screenshot-Metadata` response header contains JSON with `width`, `height`, and `displayRotation` (`0` width/height or `null` rotation means unknown). On iPhone Duo, `screen` is `inner` or `outer` when the preview host can identify the screen. For periodic captures that must not keep the session alive, send `-H "Content-Type: application/json" -d '{"automation":true}'` (`serve-sim` 0.14.0+): the capture does not reset the idle timer and is not saved as a session artifact (verify `X-Expo-Screenshot-Artifact: disabled`).
 
 On `serve-sim` 0.10.4+, a screenshot follows the active display, including after a Duo fold. To select a panel explicitly, pass `display=<simctl-display-id>` only with an actual positive screen ID from that device; hinge angle or panel order does not identify it. Inspect the saved image before reporting it.
+
+#### Android preview screenshots
+
+On Android with Device Hub 0.26.0+, the same `maxWidth`, `format`, and `quality` query parameters work at `https://<preview-host>/vendor/serve-emu/api/screenshot` using the same host and bearer token. Device Hub 0.23.1+ returns `X-Expo-Screenshot-Metadata`. Android screenshots do not reset the idle timer.
+
+To avoid saving an Android screenshot as a session artifact, first send a bearer-authenticated `GET` request to the Android screenshot endpoint. Device Hub 0.28.0+ lists `"automation"` in the JSON `options` array. Only then send `POST` with `Content-Type: application/json` and `{"automation":true}`, and verify `X-Expo-Screenshot-Artifact: disabled` in the response headers. If the probe fails or omits `"automation"`, skip the capture when artifact suppression is required because older hosts can ignore the request body and save an artifact.
 
 ## Change app permissions
 
