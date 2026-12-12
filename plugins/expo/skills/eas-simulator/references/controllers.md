@@ -55,7 +55,7 @@ Use `help [topic]`, not `--help`: oclif catches `--help` after `simulator:exec` 
 - **`snapshot -i` is slow on iOS** — tens of seconds is normal; wait for it.
 - **`install` uploads** a local binary to the daemon; **`install-from-source`** has the VM download from a URL (use for EAS artifacts — avoids a large upload).
 - **Exercised against a live session:** `apps`, `install`, `install-from-source`, `open`, `snapshot -i`, `press`, `fill`, `screenshot`, `scroll`, `gesture` (needs a preset, e.g. `gesture swipe left`), `logs`, `record` (`start [path]`/`stop`), `network`, `perf`.
-- **Recording:** `record start ./clip.mp4`, then `record stop` (no path). The file goes to the `record start` path, with a `.gesture-telemetry.json` next to it, and the clip also uploads as a session artifact. If `record stop` times out while the remote device exports, run it again; add `--platform ios` if it cannot find the recording. Separately, EAS uploads a whole-session screen recording after the session stops (iOS and Android).
+- **Recording:** `record start ./clip.mp4`, then `record stop` (no path). The file goes to the `record start` path, with a `.gesture-telemetry.json` next to it, and the clip also uploads as a session artifact. If `record stop` times out while the remote device exports, run it again; add `--platform ios` if it cannot find the recording. Separately, EAS uploads a whole-session screen recording and optional [device-state metadata](#recording-device-state-metadata) after the session stops (iOS and Android).
 - **Remote proof:** `open` prints `Session state: /Users/expo/...` (iOS) or `/home/expo/...` (Android) on the remote device. `session state-dir` prints the local path, so it does not prove remote use. `metro` (`prepare`/`reload`) is the Mode C dev-client bridge. Pass `--platform ios`; run `<verb>` with no args to see its required subcommand/args.
 
 ## Browser clipboard
@@ -87,6 +87,21 @@ printf 'url = "%s"\n' "$DOWNLOAD_URL" |
 Use the artifact URL returned by EAS. If the artifact has not appeared yet, poll the same session with a bounded wait for upload completion. Already-uploaded artifacts can be retrieved after the session stops using its explicit id. EAS keeps them for 30 days after upload, or until the session is deleted if that is sooner, so download what you need before then. The `downloadUrl` is stable and needs no auth: each request redirects to a new signed URL that is valid for 1 hour, so if a download fails, request the same `downloadUrl` again. Give the download command more than 10 minutes in the outer runner, increase `--max-time` for larger files, and verify the downloaded file before reporting success.
 
 Source: EAS CLI [simulator:get](https://github.com/expo/eas-cli/blob/main/packages/eas-cli/src/commands/simulator/get.ts) exposes `artifacts[].{id,name,filename,metadata,downloadUrl}`.
+
+## Recording device-state metadata
+
+An EAS screen recording (`<id>.mp4`, `metadata.__eas_type: screen-recording`) can
+have a separate metadata artifact (`<id>.json`,
+`metadata.__eas_type: screen-recording-metadata`). It can appear after the video
+or be missing if its upload fails. Pair the two by matching the metadata
+artifact's `metadata.recordingFilename` to the video's filename. The JSON
+holds `firstFrameWallClock`, video dimensions, and can include a `deviceStates`
+timeline. Each entry has `{ timeMs, state }` (`timeMs` from the first frame, plus
+nested `state` fields such as `state.orientation` and `state.contentRect`, and
+optional `state.screen`, `state.hingeAngle`, and `state.tableMode` on iPhone
+Duo). Read folds and rotations against the matching video only; a controller's
+own recording has a different timeline. Older sessions, or Android recordings
+without geometry, can lack the metadata artifact or its `deviceStates`.
 
 ## argent (alternative)
 
