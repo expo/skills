@@ -27,7 +27,7 @@ Keep the `Module` superclass. `@ExpoModule` also works on a class without one, b
 
 ### Kotlin module
 
-[Enable the Gradle plugin](compatibility.md#android-gradle-setup) and replace `expo.modules.kotlin.modules.Module` with `io.github.expo.modules.v2.Module`. Import the annotations from `io.github.expo.modules.v2`. Keep the module constructible without arguments.
+Replace `expo.modules.kotlin.modules.Module` with `io.github.expo.modules.v2.Module`. Import the annotations from `io.github.expo.modules.v2`. Keep the module constructible without arguments.
 
 Move `Name("Camera")` to `@ExpoModule("Camera")`. Without an explicit name, the plugin uses the Kotlin class name. Keep the existing `requireNativeModule("Camera")` lookup.
 
@@ -679,7 +679,7 @@ Rules:
 
 ### Kotlin views
 
-Migrate experimental Android views only on request. The 0.3.2 Android runtime supports props but has no view events or ref methods. A module that needs either stays on 1.0.
+Migrate experimental Android views only on request. In SDK 59.0.0, Android views support props only. Keep the module on 1.0 if its views need events or ref methods.
 
 - Replace a `View` block with `@ExpoView` on a class taking only a `Context` and extending `io.github.expo.modules.v2.react.views.ExpoNativeView<Props>(context)`. List a top-level view in `@ExpoModule("Cards", views = [CardView::class])`. Preserve named views and put the default view first.
 - Replace `Prop` entries with `val` properties on a no-argument `@ViewProps` class. Initializers supply defaults, including when JS removes a prop. Apply changes in `didUpdateProps(diff: PropsDiff<Props>)` using `diff.changed { title }` and `diff.newProps.title`. Import `PropsDiff` from `io.github.expo.modules.v2.views`.

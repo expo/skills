@@ -271,7 +271,7 @@ public final class DownloaderModule: Module {
 
 ### Kotlin after migration
 
-[Enable `v2 true`](compatibility.md#android-gradle-setup) in the module's `android/build.gradle`. Migrate all of `DownloaderModule` together, including `clearCache`.
+Migrate all of `DownloaderModule` together, including `clearCache`.
 
 In `expo-module.config.json`, keep `apple.modules` unchanged. Remove the `android.modules` list because `expo.modules.downloader.DownloaderModule` was its only entry. The Kotlin compiler plugin now discovers the class through `@ExpoModule("Downloader")`.
 
