@@ -16,10 +16,11 @@ Expo Modules API 2.0 is a **public beta** in SDK 59. Before a large migration, t
 
 ## References
 
-Read the migration map for each requested platform before editing. Consult the examples and compatibility checks as needed.
+Use the sections for the requested platforms in each reference.
 
-- **Android (Kotlin)** — [Migration map, Gradle setup and verification](references/android.md) and a [worked Kotlin example](references/android-example.md).
-- **Apple (Swift)** — [Migration map and mixed mode](references/migration-map.md), [worked Swift example](references/example.md), and [compatibility checks and scanners](references/compatibility.md).
+- [Migration map](references/migration-map.md) covers each DSL feature in Kotlin and Swift. Read the relevant sections before editing.
+- [Compatibility checks](references/compatibility.md) cover Gradle setup, Swift macros, module discovery, and build and runtime checks.
+- [Worked example](references/example.md) migrates the same `Downloader` API on both platforms.
 
 ## Workflow
 
@@ -41,41 +42,36 @@ Use the TypeScript declarations and JS call sites to resolve ambiguity. Do not s
 
 ### 2. Verify the available 2.0 surface
 
-Check the compiler plugin and runtime the target actually uses. Treat an export as blocked if support is missing or migration would change the JS contract. Migrate views only when requested.
+Use the [compatibility checks](references/compatibility.md) to verify the compiler plugin and runtime the target actually uses. Treat an export as blocked if support is missing or migration would change the JS contract. Migrate views only when requested.
 
 - **Android** — Decide per module class. The two Kotlin `Module` base classes are different. A 2.0 class cannot keep a 1.0 `definition()`. If one member is blocked or a DSL view must stay, keep that whole class and its registration on 1.0. Other classes in the same package can migrate.
 - **Apple** — Decide per member. Check each macro declaration and matching core hook. Prefer mixed mode. Keep `definition()` for remaining DSL elements and delete it only when empty and `@ExpoModule` preserves the resolved name.
 
-A Swift DSL member that takes or returns `JavaScriptValue` does not compile since SDK 58, so it cannot stay in the DSL. Migrate it to `@JS` with a `borrowing JavaScriptValue` parameter, as described in `references/migration-map.md`.
+Since SDK 58, a Swift DSL member that takes or returns `JavaScriptValue` cannot compile. Migrate it to `@JS` and use `borrowing JavaScriptValue` for parameters.
 
 ### 3. Apply the migration
 
-#### Android (Kotlin)
+Work through the [migration map](references/migration-map.md) one feature at a time. Preserve JS names, optional arguments, record defaults, [union order](references/migration-map.md#unions), and error behavior. Never write compiler-generated symbols into the module.
 
-Enable `expoModule { v2 true }` in the module's `android/build.gradle`. Switch the base class and annotations to `io.github.expo.modules.v2`. Move the original JS name to `@ExpoModule` and remove only the migrated class from the Android module list in `expo-module.config.json`. The Kotlin compiler plugin discovers it. Leave `apple.modules` alone.
+| Feature | Android (Kotlin) | Apple (Swift) |
+| --- | --- | --- |
+| [Module](references/migration-map.md#module-and-naming) | Enable `expoModule { v2 true }` in the module's Gradle file. Switch to `io.github.expo.modules.v2.Module` and move `Name` to `@ExpoModule`. | Keep the `Module` superclass. Move `Name` to `@ExpoModule` and remove the DSL entry, which would take precedence. |
+| [Registration](references/compatibility.md#autolinked-module-discovery) | Remove only the migrated class from `android.modules` or the matching `android.projects[].modules`. The compiler plugin discovers it. | Keep `apple.modules` as it is. Preserve the Swift class name and `public` or `open` access. |
+| [Functions](references/migration-map.md#functions) | Use `@JS fun` and `@JS suspend fun`. Keep sync and async exports separate. | Use `@JS` methods. Keep same-name overloads in the DSL. Use `.withAsync("name")` for a sync/async pair that shares a body. |
+| [Blocking work](references/migration-map.md#async-functions) | Use `withContext(Dispatchers.IO)` for blocking I/O and `Dispatchers.Main` for UI work. | Use `@JS(.concurrent)` for blocking work and `@MainActor` for `.runOnQueue(.main)`. A plain `Task { }` can inherit the JS actor. |
+| [Properties and constants](references/migration-map.md#properties-and-constants) | Use `@JS val` or `@JS var` for live values. Add `@Constant` to a getter for a cached value. | Use `@JS var` for live values and `@JS(.cached)` on a getter-only computed property for a cached value. |
+| [Events](references/migration-map.md#events) | Use `@Event(name = "onProgress")` with `event<T>()` and per-event observing callbacks. | Use `@Event("onProgress")` with the default dispatch and the module's listening hooks. |
+| [Records](references/migration-map.md#records) | Put `@Record` on a data class. Use the original `@Field` keys as constructor property names. | Put `@Record` on a struct or final class. Preserve defaults and optionality. |
+| [Shared objects](references/migration-map.md#shared-objects) | List `@ExpoSharedObject` classes in `@ExpoModule(classes = [Cache::class])`. Static JS members can block the class migration. | List `@SharedObject` classes in `@ExpoModule(classes: [Cache.self])`. Keep static members on the JS class. |
+| [Views](references/migration-map.md#views) | Keep the module on 1.0 if a view must stay on the DSL. | Keep individual DSL views in `definition()`. |
 
-Audit every `AsyncFunction`. A `@JS suspend fun` starts on the JS thread. Move blocking work off that thread and keep UI work on the main thread. Check event names, payloads, and listener lifetime against the inventory.
-
-If you cannot fix a build or behavior regression, undo only your migration of the affected class and restore its 1.0 registration. Continue with independent classes. Report what blocked the migration.
-
-#### Apple (Swift)
-
-Migrate one group at a time, starting with the module name, then functions, properties/constants, events, shared objects, records, and requested views.
-
-- Preserve every existing JS-visible name explicitly when Swift naming rules or macro defaults differ.
-- Keep original optional/default behavior. An optional 1.0 record field must not become required merely because 2.0 can express required fields.
-- Keep same-JS-name overloads on the DSL. The plugin does not dispatch overloads, and it reports two `@JS` members with one JS name on one object as a build error.
-- Preserve async threading behavior. A 1.0 `AsyncFunction` body ran off the JS thread; a 2.0 `async` `@JS` member starts on it and leaves only at the first `await`. A body that never awaits therefore blocks the JS thread, with no change to the JS signature. Audit what runs before the first `await`, and never leave blocking I/O on the JS actor. Fix with `@JS(.concurrent)`, return a `Task.detached` from a synchronous function, or restructure onto Swift Concurrency or a continuation. A plain `Task { }` in a `@JS` function that is not `nonisolated` starts on the JS thread, so it does not help. Queue-pinned functions get the same treatment; `.runOnQueue(.main)` becomes a `@MainActor` `async` function. Merge a sync/async pair that shares a body into one function with `.withAsync("name")`. See the threading section in `references/migration-map.md`.
-- Migrate views only when the user asks for it. 2.0 views (`@ExpoView`, `@ViewProps`, `@ViewState`) are **experimental**: UIKit views work, a 2.0 SwiftUI view renders only inside an `@expo/ui` `<Host>`, and a 2.0 view can't size itself, so its style in JS must give the size. Otherwise keep the view on the DSL, which is a normal mixed-mode result. See the views section in `references/migration-map.md`.
-- `@Event(sync:)` does not exist. Map a 1.0 `sendEvent` to a default `@Event`. Use the `.inline` or `.blocking` option only when the user asks for listeners that run before the call returns.
-- Map `OnAppEntersForeground`, `OnAppBecomesActive`, and `OnAppEntersBackground` to the `appWillEnterForeground()`, `appDidBecomeActive()`, and `appDidEnterBackground()` hooks. Keep `OnAppContextDestroys` in `definition()`: 2.0 has no hook for it.
-- Keep the JS payload of every event. A `() -> Void` `@Event` sends `undefined`, but a 1.0 `sendEvent("name")` without a body sent `{}`. When JS code reads that payload, give the event an empty `@Record` payload type, which encodes to `{}`, or ask the user before you change it.
-- Keep the Apple configuration in `expo-module.config.json` as it is. When it has an `apple.modules` list (even an empty one), autolinking links only those classes. The entries are bare Swift class names, so renaming a class during migration detaches the module silently: it builds, then is absent at runtime. Without the list, autolinking links the `public` or `open` `@ExpoModule` classes that it finds in the package sources. It does not find a class that is still on the 1.0 DSL alone. A migrated class must stay `public` or `open` in both cases. Remove the list only when the user asks and every module class qualifies.
-- Never write macro-generated symbols into the module's source. The macro emits them; hand-writing or overriding them is not part of a migration.
+Audit each `AsyncFunction`. Both `suspend` and `async` exports can start on the JS thread. Check the work before the first suspension and preserve queue ordering. Keep the original event wire name and payload, including `{}` for a bodyless `sendEvent`. Check [lifecycle timing](references/migration-map.md#lifecycle) and listener cleanup. Explain the experimental limits before migrating a requested view.
 
 After each group, search for old DSL entries and call sites that should have moved. Avoid broad formatting or unrelated cleanup.
 
-#### When a Swift equivalent is missing or a group fails
+#### When an equivalent is missing or a group fails
+
+If a Kotlin class cannot migrate safely, undo only your migration of that class and restore its 1.0 registration. Continue with independent classes. Report what blocked the migration.
 
 If a Swift member is blocked or a group fails to build or breaks the contract, follow these steps.
 
@@ -92,25 +88,18 @@ If a Swift member is blocked or a group fails to build or breaks the contract, f
 
    Reference the issue in the handoff so the remaining DSL entry is traceable to a known limitation.
 
-Keep going with the groups that do migrate cleanly; one blocked member does not block the rest.
+Continue with the remaining Swift groups.
 
 ### 4. Verify behavior
 
-#### Android (Kotlin)
+Run the [integration checks](references/compatibility.md#integration-verification) for each target.
 
-Run the [Gradle and runtime checks](references/android.md#verify-the-migration) and the available JS/TS tests. In a rebuilt app, resolve both migrated and remaining DSL modules by their original JS names. Compare each export with the inventory from step 1. If there is no host app, report which checks remain unverified.
+- **Android** — Compile and test the library, then build the host app from the edited sources. The app build checks compiler discovery across modules.
+- **Apple** — Run `npx --no-install expo-modules swift:check ios` from the module package root, then build or type-check against the target `expo-modules-core`. Verify `apple.modules` or run `scanPackages` when the list is absent. Compare `scanExports` with the inventory, accounting for members that remain in the DSL.
 
-#### Apple (Swift)
+Run native and JS/TS tests. Launch the rebuilt example app and resolve every affected module by its original JS name, including any that stayed on 1.0. Use the [contract checklist](references/migration-map.md#contract-checklist) to compare behavior with the inventory from step 1. A successful build alone cannot prove that the app loads the module. If there is no host app, report which checks remain unverified.
 
-1. Run `npx --no-install expo-modules swift:check ios` from the module package root. It reports macro errors and warnings in seconds, without a build. `references/compatibility.md` describes it.
-2. Build or type-check the Apple module against the target `expo-modules-core`.
-3. Run native unit tests and JS/TS tests.
-4. Build and launch the example app when the repository provides one.
-5. Confirm that autolinking still links every module class. With an `apple.modules` list, each entry must match a Swift class name as it now stands. Without the list, run the `scanPackages` check in `references/compatibility.md` and confirm that it reports every class as `public` or `open`. A stale entry or a missed class builds clean and fails only at runtime, so the example app must actually resolve the module, not merely compile.
-6. Compare the final exported surface with the inventory from step 1. The `scanExports` check in `references/compatibility.md` lists the JS names, parameters, and sync/async shape of every migrated member. Members that stay in the DSL are not in its output.
-7. Search for stale `Name`, migrated `Function`/`AsyncFunction`/`StaticFunction`/`StaticAsyncFunction`/`Property`/`Constant`/`Events`/`View`/`Prop` entries, old `sendEvent` calls and view `EventDispatcher` properties, `@Field`, and duplicate registrations. Search the source you wrote, not macro expansion output.
-
-Expansion alone is insufficient: `swift:check` runs only the macros, so generated code with no diagnostics can still fail to link or run against a mismatched core. If dependencies changed or macro plugin flags are missing, reinstall JS dependencies as appropriate, run the repository's CocoaPods installation workflow, and restart Xcode before diagnosing plugin communication failures.
+Search the edited sources for stale `Name`, migrated `Function`/`AsyncFunction`/`StaticFunction`/`StaticAsyncFunction`/`Property`/`Constant`/`Events`/`View`/`Prop` entries, old `sendEvent` calls and view `EventDispatcher` properties, `@Field`, and duplicate registrations.
 
 ## Handoff
 

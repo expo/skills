@@ -1,10 +1,23 @@
 # 1.0 to 2.0 Migration Map
 
-Use this reference while editing. Preserve behavior first; macro adoption is secondary.
+For each feature, preserve the JS contract on every requested platform. Check [mixed mode](#mixed-mode) before choosing which exports can move together.
 
 ## Module and naming
 
-Convert the module class, carry the name into `@ExpoModule("...")`, and remove `Name(...)`:
+Move `Name("Camera")` to `@ExpoModule("Camera")`. Without an explicit name, both platforms use the native class name. Verify that `requireNativeModule("Camera")` still resolves.
+
+### Kotlin module
+
+[Enable the Gradle plugin](compatibility.md#android-gradle-setup) and replace `expo.modules.kotlin.modules.Module` with `io.github.expo.modules.v2.Module`. Import the annotations from `io.github.expo.modules.v2`. Keep the module constructible without arguments.
+
+```kotlin
+@ExpoModule("Camera")
+class CameraModule : Module()
+```
+
+Replace every DSL entry, then remove `definition()` and the `ModuleDefinition` import. Remove only this class from the [Android module list](compatibility.md#autolinked-module-discovery) in the same change.
+
+### Swift module
 
 ```swift
 // 1.0
@@ -19,13 +32,29 @@ public final class CameraModule: Module {
 public final class CameraModule: Module {}
 ```
 
-Always carry a custom 1.0 name into `@ExpoModule("...")`. Without an argument, the name defaults to the Swift class name. Core reads the `@ExpoModule` name only when `definition()` has no `Name(...)` entry, so a stale `Name(...)` silently wins in mixed mode. Remove it, then verify that the module still resolves under its expected JS name.
+Core reads the `@ExpoModule` name only when `definition()` has no `Name(...)` entry. Remove the old name even when other DSL entries remain.
 
 Keep the `Module` superclass. `@ExpoModule` also works on a class without one, but removing it is not part of a migration: `sendEvent` and the overridable lifecycle hooks come from it.
 
 ## Functions
 
-Move a DSL closure into a real method and use `@JS("wireName")` when the Swift method name is different:
+Move the closure to a method. Use `@JS("wireName")` when the native name differs. Preserve positional arity, optional arguments, defaults, errors, return type, and whether JS gets a promise. Neither plugin dispatches same-name overloads. Use [mixed mode](#mixed-mode) if a signature cannot migrate.
+
+### Kotlin functions
+
+```kotlin
+// 1.0
+Function("sum") { a: Double, b: Double -> a + b }
+
+// 2.0
+@JS("sum")
+fun add(a: Double, b: Double): Double = a + b
+```
+
+- `@JS` functions take up to eight positional arguments. The compiler rejects default parameter values, `vararg`, and duplicate JS export names. JS can omit trailing nullable arguments, which arrive as `null`. Apply a fallback in the body only if the contract treats omission and `null` alike.
+- Preserve `expo.modules.kotlin.exception.CodedException` subclasses and codes. Check both rejected promises and synchronous throws. Even an async call can throw synchronously on the wrong argument count.
+
+### Swift functions
 
 ```swift
 // 1.0
@@ -40,15 +69,7 @@ func add(a: Double, b: Double) -> Double {
 }
 ```
 
-Preserve:
-
-- the JS name
-- positional arity
-- optional arguments and Swift defaults
-- thrown errors and return type
-- whether the result is synchronous or a Promise
-
-Keep functions that resolve to the same JS name on the DSL. The plugin has no overload grouping. It reports two `@JS` members with one JS name on one object as a build error, so leave the overloads in `definition()` as they are.
+Keep overloads that resolve to the same JS name in `definition()`. The plugin reports two `@JS` members with one JS name on one object as a build error.
 
 Keep in DSL any unsupported signature such as variadics or unresolved generics. `inout` and `isolated` parameters are build errors. A `Promise` parameter is also unsupported; refactor it as described under Async functions.
 
@@ -74,7 +95,24 @@ func isFunction(_ value: borrowing JavaScriptValue) -> Bool {
 
 ### Async functions
 
-A `Promise` parameter is not supported in a `@JS` signature; 2.0 drops the trailing-`Promise` argument entirely. A Promise-returning function has three shapes in 2.0. Pick by how the underlying work produces its result.
+Both platforms can start async work on the JS thread. Audit every `AsyncFunction` for blocking work and queue requirements even when its JS signature stays the same.
+
+#### Kotlin coroutines
+
+Replace `AsyncFunction` (including `Coroutine` bodies) with `@JS suspend fun`. Return the result or throw to reject the promise. Drop the trailing `expo.modules.kotlin.Promise` parameter. For a callback API, a non-suspending `@JS fun` can return `io.github.expo.modules.v2.async.Promise<T>` and settle it later.
+
+```kotlin
+@JS
+suspend fun read(path: String): String = withContext(Dispatchers.IO) {
+  readFile(path)
+}
+```
+
+Use `Dispatchers.IO` for blocking I/O, `Dispatchers.Default` for heavy computation, and `Dispatchers.Main` for UI work formerly on `Queues.MAIN`. A coroutine can resume on another thread. Preserve serial ordering where callers rely on it. If JS also calls `readSync`, keep a separate synchronous `@JS fun readSync`.
+
+#### Swift async methods
+
+A `@JS` signature cannot take a trailing `Promise`. Choose one of three forms according to how the work produces its result.
 
 **1. Standard `async` method.** The common case. Swift `async` maps to a JS Promise:
 
@@ -128,9 +166,9 @@ func download(url: URL) -> Task<DownloadResult, any Error> {
 }
 ```
 
-This shape requires the `JavaScriptEncodable` conformance for `Task`, which `expo-modules-jsi` provides (encode-only; a JS promise does not decode back into a `Task`). A `Task { }` created here starts on the JS thread. To run the work off it, see "Returning a `Task`" under Threading.
+This shape requires the `JavaScriptEncodable` conformance for `Task`, which `expo-modules-jsi` provides (encode-only; a JS promise does not decode back into a `Task`). A `Task { }` created here starts on the JS thread. To run the work off it, see [Returning a `Task` in Swift](#returning-a-task-in-swift).
 
-#### Threading: the architectural difference
+#### Swift threading
 
 This is the highest-risk part of an async migration, because the code compiles and the JS signature is unchanged while the work moves onto a different thread.
 
@@ -172,7 +210,7 @@ Three constraints:
 - You must still write `async` yourself. The macro cannot add it, but the diagnostic for a synchronous function carries a fix-it that inserts it.
 - The call sends the module or shared object off the JS thread, so in Swift 6 language mode the class must be `Sendable`. `Module` and `SharedObject` are not `Sendable`, so `@unchecked Sendable` is the only conformance a subclass can have. `@ExpoModule` and `@SharedObject` add it when the class is not `Sendable` yet, so do not declare it. A subclass of a migrated module or shared object gets a warning until it declares `@unchecked Sendable` again. The compiler no longer checks this state, so check that the off-thread code touches only state that is safe to share, and say in a comment what guards it.
 
-#### Returning a `Task`
+#### Returning a `Task` in Swift
 
 A synchronous `@JS` function that returns a `Task` also gives JS a promise (shape 3), and the task can run the work off the JS thread. That happens only when the task does not inherit `@JavaScriptActor`:
 
@@ -192,7 +230,7 @@ func clearCache() -> Task<Void, any Error> {
 
 For a plain migration, prefer `@JS(.concurrent)`: it keeps the `async` signature and the body as written. Return a `Task` when the work already is one.
 
-#### Sync and async pairs
+#### Sync and async pairs in Swift
 
 1.0 modules often register one body twice: a `Function` for synchronous calls and an `AsyncFunction` that runs the same work off the JS thread. Merge the pair with `.withAsync`, which binds the function under its own JS name and again under the given name as a promise-returning variant that runs on the concurrent thread pool:
 
@@ -219,7 +257,7 @@ Constraints:
 - The variant is not isolated to the JS thread, so the body must be safe on any thread. A function isolated to a global actor such as `@MainActor` is rejected; mark it `nonisolated` when its isolation comes from elsewhere.
 - In Swift 6 language mode the class needs the `@unchecked Sendable` conformance described under `.concurrent`.
 
-#### Queue-pinned functions
+#### Queue-pinned functions in Swift
 
 For `.runOnQueue(.main)`, mark the `async` function `@MainActor`. The macro then does not isolate it to the JS thread, and the body runs on the main actor. `expo-haptics` migrated this way in SDK 58:
 
@@ -264,7 +302,25 @@ func process(input: String) async throws -> String {
 
 ## Properties and constants
 
-Map a getter to a getter-only `@JS var`; map a getter/setter pair to a settable stored or computed `@JS var`:
+A `Property` getter runs on every JS read. A `Constant` computes its value on the first JS read and caches it. Preserve both evaluation time and mutability.
+
+### Kotlin properties
+
+Use `@JS val` with a getter for a live read, or `@JS var` with the original getter and setter. Add `@Constant` to a getter-only `@JS val` for a constant. Keep context-dependent work out of initializers.
+
+```kotlin
+@JS
+var volume = 1.0
+
+@JS
+@Constant
+val buildInfo: String
+  get() = computeBuildInfo()
+```
+
+### Swift properties
+
+Map a getter to a getter-only `@JS var` and a getter/setter pair to a settable stored or computed `@JS var`.
 
 ```swift
 // 1.0
@@ -278,7 +334,7 @@ var volume: Double = 1
 
 Access control does not define JS mutability. Verify whether the declaration is syntactically settable; a stored `var` normally produces a JS setter.
 
-Map a 1.0 `Constant` to `@JS(.cached)` on a getter-only computed property. A 1.0 `Constant` runs its closure at the first read and caches the result. A `.cached` property does the same: it is read-only from JS, and its first read stores the value as a data property on the JS object, so later reads do not call native code.
+Map a 1.0 `Constant` to `@JS(.cached)` on a getter-only computed property. The first read stores the value as a read-only data property on the JS object, so later reads skip the native getter.
 
 ```swift
 // 1.0
@@ -300,11 +356,36 @@ A `@JS let` also produces a read-only JS property, but it initializes with the m
 let apiVersion = 3
 ```
 
-Do not map a 1.0 `Property` getter to `.cached` or a `lazy var`. A `Property` getter runs on every read, so a cached value would freeze its first value.
+Avoid `.cached` and `lazy var` on a live `Property` getter. Both freeze the first value.
 
 ## Events
 
-Replace `Events(...)` plus `sendEvent(...)` with a typed function property:
+Replace `Events(...)` and `sendEvent(...)` with a typed `@Event`. Both platforms strip a leading `on` by default. Give the original wire name explicitly so listeners keep receiving `onProgress`. Check empty payloads and when listeners run.
+
+### Kotlin events
+
+Initialize an `@Event val` directly with `event<T>()`. Leave `@JS` off it. In this example, the module starts and stops progress updates as listeners subscribe and unsubscribe.
+
+```kotlin
+@Record
+data class ProgressEvent(val percent: Double)
+
+@Event(name = "onProgress")
+private val onProgress = event<ProgressEvent>(
+  onStartObserving = ::startUpdates,
+  onStopObserving = ::stopUpdates
+)
+
+private fun report(percent: Double) = onProgress(ProgressEvent(percent))
+```
+
+- For `sendEvent("ready")` with an empty object, use `event<Map<String, String>>()` and send `emptyMap()` to preserve `{}`.
+- Move `OnStartObserving` and `OnStopObserving` into the event callbacks. They run on the first subscription and last removal **per event**. If several events share a receiver, check their `isObserved` flags before unregistering it.
+- Emission on the JS thread calls listeners immediately. Other threads schedule delivery, so finish updating state first and avoid mutating the payload afterward.
+
+### Swift events
+
+Declare a typed function property.
 
 ```swift
 @Record
@@ -321,7 +402,7 @@ func report(percent: Double) {
 }
 ```
 
-The default `@Event` wire name strips a leading `on` and decapitalizes the remainder: Swift `onProgress` emits `progress`. 1.0 modules commonly expose `onProgress`. During migration, pass the original wire name explicitly unless an intentional JS breaking change was approved.
+Swift also decapitalizes the remainder of the name, so `onProgress` without an explicit wire name emits `progress`.
 
 For payloads, create or reuse a `JavaScriptEncodable` type instead of preserving an untyped dictionary. A `[String: Any]` payload also works, written with `sending`: `var onInfo: (sending [String: Any]) -> Void`. Migrate `OnStartObserving` and `OnStopObserving` to the `didStartListening(event:)`/`didStopListening(event:)` lifecycle hooks (see Lifecycle).
 
@@ -349,7 +430,15 @@ Use an option only when the user asks for it, and prefer `.inline`. With either 
 
 ## Shared objects
 
-Move instance behavior from a `Class(...)` block onto the `SharedObject` subclass:
+Move instance behavior from the `Class(...)` block onto the shared object. Keep the JS constructor, instance methods, and static methods on their original receivers.
+
+### Kotlin shared objects
+
+Replace a `Class` block with `@ExpoSharedObject("Cache")` on a subclass of `io.github.expo.modules.v2.SharedObject`. List the class in its module with `@ExpoModule("Storage", classes = [Cache::class])`. Mark the JS constructor with `@JS constructor` and expose instance members with `@JS`. Move release cleanup to `sharedObjectDidRelease()`.
+
+A single public constructor can become callable from JS even without `@JS`. Check that `new Storage.Cache(...)` is supposed to work. A listed class needs a JS constructor. SDK 59's Kotlin plugin has no equivalent for static JS members on a shared object. Keep the module on 1.0 if moving a member would change its JS receiver.
+
+### Swift shared objects
 
 ```swift
 // 2.0
@@ -427,7 +516,24 @@ Instance members bind onto the class prototype, while `static`/`class` members b
 
 ## Records
 
-Attach `@Record`, remove field wrappers, and encode requiredness in the declaration:
+Replace `@Field` wrappers with `@Record`. Preserve each JS key and check missing values, `undefined`, and explicit `null` separately.
+
+### Kotlin records and enums
+
+Use a data class and drop `: Record`. Each primary constructor property becomes a JS key. Use the original `@Field("key")` name and keep internal state out of the constructor.
+
+```kotlin
+@Record
+data class Options(val source: String, val retries: Int = 3, val label: String? = null)
+```
+
+Preserve defaults for omittable fields, including `= null`. Defaults apply to missing or `undefined` values. Check nullable `@Required` fields carefully because a missing key can also decode as `null`.
+
+Have enums that cross the bridge implement `io.github.expo.modules.v2.Enumerable`. Preserve the existing string or integer values. This marker also protects enum conversion in R8 builds.
+
+### Swift records
+
+Encode requiredness in the declaration.
 
 ```swift
 @Record
@@ -452,7 +558,15 @@ Every non-`static`, non-`private`/`fileprivate`, non-`lazy` stored property is p
 
 ## Unions
 
-`@Union` is the typed, N-case alternative to 1.0's `Either` types. It applies to a non-generic `enum` whose every case carries exactly one associated value:
+When replacing `Either` with `@Union`, keep the original order of alternatives. The first matching variant wins. Test overlapping cases such as `Int` and `Double`.
+
+### Kotlin unions
+
+Apply `@Union` to a sealed interface or sealed class.
+
+### Swift unions
+
+Apply `@Union` to a non-generic `enum` whose every case carries exactly one associated value.
 
 ```swift
 // 1.0: JS `string | SourceOptions`, unwrapped by probing each side.
@@ -485,7 +599,7 @@ func load(_ source: Source) throws {
 }
 ```
 
-The JS-visible type is unchanged: case order defines the accepted alternatives, so `Either<String, SourceOptions>` maps to cases in that same order. Decoding tries each case's payload in declaration order and the first match wins, which matters for overlapping types (`Int`/`Double`, `URL`/`String`): keep the 1.0 `Either` order, since reordering silently changes which case a given JS value lands in.
+In this example `Either<String, SourceOptions>` becomes two cases in the same order, so JS can still pass a string or an options object.
 
 Besides `switch`, a value unwraps by payload type without naming the case, which is the closest analogue to 1.0's `get()`:
 
@@ -502,7 +616,16 @@ Treat adopting `@Union` as an API-shape change to raise with the user rather tha
 
 ## Views
 
-2.0 views are **experimental** in SDK 59. Migrate a view only when the user asks for it, and tell the user these limits first:
+2.0 views are **experimental** in SDK 59. Migrate a view only when the user asks for it. Explain the platform limits first.
+
+### Kotlin views
+
+The 0.3.2 Android runtime supports props but has no view events or ref methods. A module that needs either stays on 1.0.
+
+- Replace a `View` block with `@ExpoView` on a class taking only a `Context` and extending `io.github.expo.modules.v2.react.views.ExpoNativeView<Props>(context)`. List a top-level view in `@ExpoModule("Cards", views = [CardView::class])`. Preserve named views and put the default view first.
+- Replace `Prop` entries with `val` properties on a no-argument `@ViewProps` class. Initializers supply defaults, including when JS removes a prop. Apply changes in `didUpdateProps(diff: PropsDiff<Props>)` using `diff.changed { title }` and `diff.newProps.title`. Import `PropsDiff` from `io.github.expo.modules.v2.views`.
+
+### Swift views
 
 - UIKit views work.
 - A 2.0 SwiftUI view renders only inside an `@expo/ui` `<Host>`.
@@ -577,34 +700,45 @@ Rules:
 
 ## Lifecycle
 
-Module lifecycle is core-owned rather than macro-generated. The DSL components map to hook methods with no-op defaults:
+Match the original setup and cleanup timing. Check subscription changes, app state changes, and module teardown separately.
 
-| 1.0 | 2.0 |
+| 1.0 | Kotlin 2.0 | Swift 2.0 |
+| --- | --- | --- |
+| `OnCreate` | No equivalent. Use `by lazy` only if setup can wait until first use. | `didCreate()` |
+| `OnDestroy` | `override fun onDestroy()` | `willDestroy()` |
+| `OnStartObserving` | `event(onStartObserving = …)` | `didStartListening(event:)` |
+| `OnStopObserving` | `event(onStopObserving = …)` | `didStopListening(event:)` |
+
+### Kotlin context and lifecycle
+
+A module gets its context after construction. If setup must run before any JS call, verify a hook with that timing before migrating.
+
+- Import `androidContext`, `reactContext`, and nullable `currentActivity` from `io.github.expo.modules.v2.react`. Use `expo.modules.v2.legacyAppContext` for services such as permissions and scoped directories. For another 2.0 module, import `io.github.expo.modules.v2.module` and call `context.module<OtherModule>()`.
+- Replace `OnActivityEntersForeground`, `OnActivityEntersBackground` and `OnActivityDestroys` with a React Native `LifecycleEventListener`. Use `ActivityEventListener` for `OnActivityResult` and `OnNewIntent`. Register with `reactContext` and remove the listener during cleanup. Activity destruction and module destruction can happen at different times.
+
+### Swift lifecycle
+
+| 1.0 | Swift 2.0 |
 | --- | --- |
-| `OnCreate` | `didCreate()` |
-| `OnDestroy` | `willDestroy()` |
-| `OnStartObserving` | `didStartListening(event:)` |
-| `OnStopObserving` | `didStopListening(event:)` |
 | `OnAppEntersForeground` | `appWillEnterForeground()` |
 | `OnAppBecomesActive` | `appDidBecomeActive()` |
 | `OnAppEntersBackground` | `appDidEnterBackground()` |
-
-Rules:
 
 - Use the `override` keyword when the class inherits `Module`/`BaseModule`; define the hooks directly (no `override`) when the conformance comes only from `@ExpoModule`. Hooks added only in a subclass of a macro module are not called; keep them on the class that declares the conformance.
 - The listening hooks receive the event name. A module-wide 1.0 `OnStartObserving` ignores the argument; a per-event `OnStartObserving("name")` becomes a comparison on it.
 - `didCreate()` runs after the module is registered, slightly later than 1.0 `OnCreate`, which fires before registration; `willDestroy()` runs at holder teardown. Verify nothing depends on the earlier timing before migrating `OnCreate`.
 - DSL lifecycle components can remain during an incremental migration and each fires exactly once, but do not implement a DSL component and its hook for the same behavior, or the work runs twice.
-
 - The three app hooks run on the main thread.
 
 `OnAppContextDestroys` has no 2.0 hook. Keep it in `definition()`.
 
 ## Mixed mode
 
-`@ExpoModule` may coexist with a non-empty `definition()`; core merges the two surfaces. Keep only unsupported entries in the DSL and avoid duplicate names across macro and DSL registrations. `expo-sqlite` is a shipped example: its `@ExpoModule` lists two shared-object classes in `classes:`, while one more shared-object class stays in `definition()`.
+**Kotlin** — The two APIs use different `Module` base classes. Migrate whole classes within a package. If a member or view must stay on the DSL, keep its class and registration on 1.0. If a record or shared object still crosses a 1.0 boundary, keep a compatible representation for that boundary.
 
-Before deleting `definition()`, verify that it contains no:
+**Swift** — Core merges `@ExpoModule` with a non-empty `definition()`. Keep only unsupported entries in the DSL and avoid duplicate names across macro and DSL registrations. `expo-sqlite` is a shipped example: its `@ExpoModule` lists two shared-object classes in `classes:`, while one more shared-object class stays in `definition()`.
+
+Before deleting a Swift `definition()`, check for any remaining entries.
 
 - `Name(...)` entry whose name differs from the `@ExpoModule` name
 - views or view events that stay on the DSL
@@ -618,10 +752,10 @@ For every migrated member compare before and after:
 | Concern | Must remain stable |
 | --- | --- |
 | Module | registration name and `requireNativeModule` key |
-| Function | JS name, accepted arity, omitted/default behavior, sync/Promise result |
+| Function | JS name, accepted arity, omitted/default behavior, sync/Promise result, error codes |
 | Property | JS name, read/write behavior, evaluation/caching |
 | Event | listener string, payload shape, timing |
 | Record | field names, requiredness, nullability, defaults |
 | Shared object | constructor shape, prototype vs constructor placement, identity, class chain |
 | View | view name, prop names and their values when unset, event names and payloads, ref functions, size from the JS style |
-| Execution | JS actor, main actor, background queue, ordering |
+| Execution | JS thread, UI thread, background work, ordering |
