@@ -1,10 +1,71 @@
 # Worked Example: Full Module Migration
 
-This walks a single small module from the 1.0 DSL through mixed mode to a fully migrated 2.0 form. Every per-member rule lives in `migration-map.md`; this shows how they compose and how mixed mode is an intermediate state, not a failure.
+The Kotlin and Swift implementations of `Downloader` expose the same JS API. Follow the [migration map](migration-map.md) for each feature. The examples omit the app's existing helpers for downloads, progress updates, build info, and cache cleanup. Here `performDownload` already suspends without blocking the JS thread. Clearing the cache does blocking file I/O.
 
-The module below is representative: a name, a sync function, two async functions (one that suspends, one that blocks), a settable property, a constant, an event with observing hooks, and a record.
+## JS contract
 
-## Starting point: 1.0 DSL
+| Member | JS name | Contract |
+| --- | --- | --- |
+| Module | `Downloader` | `requireNativeModule("Downloader")` |
+| `clamp` | `clamp` | sync, 1 arg, returns number |
+| `volume` | `volume` | read/write number |
+| `buildInfo` | `buildInfo` | read-only constant |
+| `download` | `download` | async, 1 record arg, returns string |
+| `clearCache` | `clearCache` | async, no args, blocking work runs off the JS thread |
+| `onProgress` | `onProgress` | event, payload `{ percent }` |
+| observing hooks | n/a | progress updates start/stop with the listener count |
+| `DownloadOptions` | n/a | required `url`, `retries` defaults to 3, `label` omittable and nullable |
+
+## Starting point in the 1.0 DSL
+
+### Kotlin before migration
+
+```kotlin
+package expo.modules.downloader
+
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import expo.modules.kotlin.records.Required
+
+class DownloadOptions : Record {
+  @Field("url") @Required lateinit var source: String
+  @Field val retries: Int = 3
+  @Field val label: String? = null
+}
+
+class DownloaderModule : Module() {
+  private var volume = 1.0
+
+  override fun definition() = ModuleDefinition {
+    Name("Downloader")
+    Events("onProgress")
+    OnStartObserving { beginProgressUpdates() }
+    OnStopObserving { stopProgressUpdates() }
+
+    Constant("buildInfo") { computeBuildInfo() }
+    Function("clamp") { value: Double -> value.coerceIn(0.0, 1.0) }
+    Property("volume") { volume }
+      .set { value: Double -> volume = value }
+
+    AsyncFunction("download") Coroutine { options: DownloadOptions ->
+      performDownload(options.source, options.retries, options.label)
+    }
+
+    AsyncFunction("clearCache") {
+      clearDownloadCache(appContext.cacheDirectory)
+    }
+  }
+
+  private fun report(percent: Double) {
+    sendEvent("onProgress", mapOf("percent" to percent))
+  }
+}
+```
+
+### Swift before migration
 
 ```swift
 import ExpoModulesCore
@@ -56,25 +117,19 @@ public final class DownloaderModule: Module {
 }
 ```
 
-The observable contract to preserve:
+## Intermediate step in mixed mode
 
-| Member | JS name | Contract |
-| --- | --- | --- |
-| Module | `Downloader` | `requireNativeModule("Downloader")` |
-| `clamp` | `clamp` | sync, 1 arg, returns number |
-| `volume` | `volume` | read/write number |
-| `buildInfo` | `buildInfo` | read-only constant |
-| `download` | `download` | async, 1 record arg, returns string |
-| `clearCache` | `clearCache` | async, no args, blocking work runs off the JS thread |
-| `onProgress` | `onProgress` | event, payload `{ percent }` |
-| observing hooks | n/a | progress updates start/stop with the listener count |
-| `DownloadOptions` | n/a | `url` required; `retries` default 3; `label` nullable |
+Both platforms must keep `clearCache` off the JS thread. Until that is safe, the two platforms have different stopping points.
 
-## Intermediate: mixed mode
+### Kotlin can migrate one class at a time
 
-SDK 59 core supports everything used above: `@ExpoModule`, `@JS` functions/properties/constants, async `@JavaScriptActor`, `@JS(.concurrent)`, `@Record`, default async `@Event`, and the module lifecycle hooks. One member still needs a decision, by semantics rather than support: `clearCache` has a body that blocks and never suspends, and a 1.0 `AsyncFunction` runs it on a background queue automatically, while a 2.0 async member starts on the JS actor. Migrating it as-is would move blocking I/O onto the JS thread, so it stays in the DSL until its group is migrated deliberately.
+Keep the entire `DownloaderModule` and its 1.0 registration until all its members can move together. Other modules in the Gradle project can migrate independently. For example, `CleanerModule` can stay on 1.0 when `DownloaderModule` moves to 2.0.
 
-The record migrates first because it is a pure data type and the function that consumes it depends on it. Its shape is already correct, so migration is just verifying each field decodes: `url`, `retries`, `label` all map cleanly, so `@Record` stays as-is (it was already using the macro here).
+### Swift can migrate one member at a time
+
+Leave `clearCache` in `definition()` while moving the other members. The 1.0 `AsyncFunction` runs the blocking file operation on a background queue. A plain `async` method with no suspension would run it on the JS thread.
+
+The Swift module already uses `@Record`. Verify that `url`, `retries`, and `label` decode as before.
 
 ```swift
 import ExpoModulesCore
@@ -150,9 +205,82 @@ Notes on the choices, each traceable to `migration-map.md`:
 - `definition()` remains but now holds only the queue-sensitive `clearCache`. It is not deleted because it is non-empty.
 - The class name did not change, so the package's `expo-module.config.json` entry (`"apple": { "modules": ["DownloaderModule"] }`) stays valid and is left as it is.
 
-## Fully migrated (after explicitly moving the blocking work off the JS actor)
+## Fully migrated
 
-The DSL entry for `clearCache` was the semantics-preserving default. To finish the migration, migrate it with `@JS(.concurrent)`, so the blocking body still never runs on the JS thread, then delete the empty `definition()`.
+### Kotlin after migration
+
+[Enable `v2 true`](compatibility.md#android-gradle-setup) in the module's `android/build.gradle`. Switch the class and its registration together. In `expo-module.config.json`, remove just `DownloaderModule` from the Android list. The compiler plugin discovers it, while the list still registers `CleanerModule`.
+
+```diff
+ "android": {
+   "modules": [
+-    "expo.modules.downloader.DownloaderModule",
+     "expo.modules.downloader.CleanerModule"
+   ]
+ }
+```
+
+```kotlin
+package expo.modules.downloader
+
+import expo.modules.v2.legacyAppContext
+import io.github.expo.modules.v2.Constant
+import io.github.expo.modules.v2.Event
+import io.github.expo.modules.v2.ExpoModule
+import io.github.expo.modules.v2.JS
+import io.github.expo.modules.v2.Module
+import io.github.expo.modules.v2.Record
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Record
+data class DownloadOptions(val url: String, val retries: Int = 3, val label: String? = null)
+
+@Record
+data class ProgressEvent(val percent: Double)
+
+@ExpoModule("Downloader")
+class DownloaderModule : Module() {
+  @Event(name = "onProgress")
+  private val onProgress = event<ProgressEvent>(
+    onStartObserving = ::beginProgressUpdates,
+    onStopObserving = ::stopProgressUpdates
+  )
+
+  @JS
+  fun clamp(value: Double): Double = value.coerceIn(0.0, 1.0)
+
+  @JS
+  var volume = 1.0
+
+  @JS
+  @Constant
+  val buildInfo: String
+    get() = computeBuildInfo()
+
+  @JS
+  suspend fun download(options: DownloadOptions): String =
+    performDownload(options.url, options.retries, options.label)
+
+  @JS
+  suspend fun clearCache() = withContext(Dispatchers.IO) {
+    clearDownloadCache(legacyAppContext.cacheDirectory)
+  }
+
+  private fun report(percent: Double) {
+    onProgress(ProgressEvent(percent))
+  }
+}
+```
+
+- The constructor property `url` preserves the old `@Field("url")` key. `retries` and `label` keep their defaults.
+- The explicit `onProgress` name preserves the listener key. With one event, the per-event callbacks preserve the original module-wide listener behavior.
+- `@Constant` caches the first JS read. `volume` remains writable.
+- `withContext(Dispatchers.IO)` moves the blocking cache operation off the JS thread. `legacyAppContext` preserves Expo's scoped cache directory.
+
+### Swift after migration
+
+Use `@JS(.concurrent)` to keep `clearCache` off the JS thread, then delete the empty `definition()`.
 
 ```swift
 import ExpoModulesCore
@@ -215,3 +343,11 @@ public final class DownloaderModule: Module {
 `definition()` is gone only because it was empty and `@ExpoModule("Downloader")` preserves the resolved name. If any member had stayed blocked or unverified, the mixed-mode form above is the correct place to stop, not a broken end state.
 
 `.concurrent` sends the module off the JS thread. `@ExpoModule` adds the `@unchecked Sendable` conformance that this needs, as the `.concurrent` constraints in `migration-map.md` describe, so the compiler does not check the state of the module. The off-thread body reads only `cacheDirectory`, so this is safe as long as `cacheDirectory` does not change. `volume` stays on the JS thread.
+
+## Verify the same behavior on each platform
+
+Rebuild the host app. Resolve `Downloader` and any remaining 1.0 modules by their original names. Compare the results with the [JS contract](#js-contract).
+
+1. Call `clamp(2)` and check that it returns `1` synchronously. Write and read `volume`. Read `buildInfo` twice and check that the native getter runs once.
+2. Subscribe to `onProgress`. Download a test file with only `url` and check the defaults. Repeat with `retries: 0` and `label: null`. Check that omitting `url` still fails.
+3. Check that progress events contain `{ percent }` and that removing the last listener stops updates. Await `clearCache()` and verify that the file operation runs off the JS thread.
