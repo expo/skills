@@ -199,9 +199,9 @@ Notes on the choices, each traceable to `migration-map.md`:
 - `definition()` remains but now holds only the queue-sensitive `clearCache`. It is not deleted because it is non-empty.
 - The class name did not change, so the package's `expo-module.config.json` entry (`"apple": { "modules": ["DownloaderModule"] }`) stays valid and is left as it is.
 
-### Kotlin can migrate one class at a time
+### Kotlin at the intermediate step
 
-Keep the entire `DownloaderModule` and its 1.0 registration until all its members can move together. Other modules in the Gradle project can migrate independently. For example, `CleanerModule` can stay on 1.0 when `DownloaderModule` moves to 2.0.
+Kotlin uses different `Module` base classes for 1.0 and 2.0, so `DownloaderModule` cannot keep just `clearCache` in `definition()`. Keep the class and its registration on 1.0 until you can move the blocking work off the JS thread.
 
 ## Fully migrated (after explicitly moving the blocking work off the JS actor)
 
@@ -271,16 +271,9 @@ public final class DownloaderModule: Module {
 
 ### Kotlin after migration
 
-[Enable `v2 true`](compatibility.md#android-gradle-setup) in the module's `android/build.gradle`. Switch the class and its registration together. In `expo-module.config.json`, remove just `DownloaderModule` from the Android list. The compiler plugin discovers it, while the list still registers `CleanerModule`.
+[Enable `v2 true`](compatibility.md#android-gradle-setup) in the module's `android/build.gradle`. Migrate all of `DownloaderModule` together, including `clearCache`.
 
-```diff
- "android": {
-   "modules": [
--    "expo.modules.downloader.DownloaderModule",
-     "expo.modules.downloader.CleanerModule"
-   ]
- }
-```
+In `expo-module.config.json`, keep `apple.modules` unchanged. Remove the `android.modules` list because `expo.modules.downloader.DownloaderModule` was its only entry. The Kotlin compiler plugin now discovers the class through `@ExpoModule("Downloader")`.
 
 ```kotlin
 package expo.modules.downloader
@@ -344,7 +337,7 @@ Here `performDownload` already suspends without blocking the JS thread. Check th
 
 ### Verify the Android migration
 
-Rebuild the host app. Resolve `Downloader` and any remaining 1.0 modules by their original names. Compare the results with the original JS contract above.
+Rebuild the host app. Resolve `Downloader` with `requireNativeModule("Downloader")`. Compare the results with the original JS contract above.
 
 1. Call `clamp(2)` and check that it returns `1` synchronously. Write and read `volume`. Read `buildInfo` twice and check that the native getter runs once.
 2. Subscribe to `onProgress`. Download a test file with only `url` and check the defaults. Repeat with `retries: 0` and `label: null`. Check that omitting `url` still fails.
