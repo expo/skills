@@ -1,4 +1,4 @@
 interface:
   display_name: "Migrate Expo Module"
-  short_description: "Migrate Kotlin or Swift Expo modules from 1.0 to 2.0"
+  short_description: "Migrate Swift or Kotlin Expo modules from 1.0 to 2.0"
   default_prompt: "Use $expo-migrate-module to migrate this Expo module from the 1.0 definition DSL to Expo Modules API 2.0 without changing its JavaScript contract."

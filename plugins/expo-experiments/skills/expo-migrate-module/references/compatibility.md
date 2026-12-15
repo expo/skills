@@ -1,10 +1,10 @@
 # Expo Modules API 2.0 Compatibility Checks
 
-For Android, check the [Gradle setup](#android-gradle-setup), [capabilities](#android-capabilities), [migration hazards](#android-hazards), [classpath discovery](#android-classpath-discovery), and [app build](#android-build). The macro and scanner checks apply to Swift.
-
 The Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim.
 
 A fourth package, `expo-modules-cli`, provides the `expo-modules` command for module authors. `expo` depends on it and exposes the command as its own bin, so every project that depends on `expo` has it. Its `swift:check` and `swift:expand` commands run the macros of the installed `expo-modules-macros` version on Swift sources, without a build. See "Inspect the generated code".
+
+The macro and scanner checks apply to Swift. For Android, check the [Gradle setup](#android-gradle-setup), [capabilities](#android-capabilities), [migration hazards](#android-hazards), [classpath discovery](#android-classpath-discovery), and [app build](#android-build).
 
 ## Find the actual declarations
 
@@ -211,7 +211,7 @@ The script resolves `expo`, then `expo-modules-core` from it, then `expo-modules
 
 ### Android classpath discovery
 
-The Kotlin compiler plugin discovers `@ExpoModule` classes on the compile classpath when `expo` builds. In `expo-module.config.json`, remove the migrated class's fully qualified entry from `android.modules` or the matching `android.projects[].modules`. Entries can be strings or objects with a `class` field. Drop the list if empty. Keep 1.0 classes, services, publication settings, `platforms`, and the Apple config intact. Never register the same JS name through both paths.
+Keep 1.0 classes, services, publication settings, `platforms`, and the Apple config intact. The Kotlin compiler plugin discovers `@ExpoModule` classes on the compile classpath when `expo` builds. In `expo-module.config.json`, remove the migrated class's fully qualified entry from `android.modules` or the matching `android.projects[].modules`. Entries can be strings or objects with a `class` field. Drop the list if empty. Never register the same JS name through both paths.
 
 ## Inspect the generated code
 

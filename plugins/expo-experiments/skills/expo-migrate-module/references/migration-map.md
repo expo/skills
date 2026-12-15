@@ -2,7 +2,7 @@
 
 Use this reference while editing. Preserve behavior first; macro adoption is secondary.
 
-For Android, use the Kotlin subsection of each feature and the [contract checklist](#contract-checklist). The Swift macro and DSL rules apply to Apple platforms.
+The Swift macro and DSL rules apply to Apple platforms. For Android, use the Kotlin subsection of each feature and the [contract checklist](#contract-checklist).
 
 ## Module and naming
 
