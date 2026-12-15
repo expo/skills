@@ -4,7 +4,7 @@ This walks a single small module from the 1.0 DSL through mixed mode to a fully 
 
 The module below is representative: a name, a sync function, two async functions (one that suspends, one that blocks), a settable property, a constant, an event with observing hooks, and a record.
 
-The Kotlin sections show the Android implementation of the same `Downloader` API. The examples omit the existing helpers for downloads, progress updates, build info, and cache cleanup.
+Each stage shows the Swift implementation first, then the Kotlin implementation of the same `Downloader` API. The examples omit the existing helpers for downloads, progress updates, build info, and cache cleanup.
 
 ## Starting point: 1.0 DSL
 

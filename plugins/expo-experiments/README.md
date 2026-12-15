@@ -21,7 +21,7 @@ Install this plugin alongside `expo` to use the skills listed below.
 | Skill | Use it for |
 | --- | --- |
 | `expo-mascot` | Create a customizable 2D mascot with a concept sheet, a Rive rig and idle loop, and swappable outfits. |
-| `expo-migrate-module` | Migrating an Expo module from the 1.0 definition DSL to Expo Modules API 2.0 with Kotlin annotations or Swift macros. |
+| `expo-migrate-module` | Migrating an Expo module from the 1.0 definition DSL to Expo Modules API 2.0 with Swift macros or Kotlin annotations. |
 
 ## License
 

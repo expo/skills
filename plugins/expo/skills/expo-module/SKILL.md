@@ -1,6 +1,6 @@
 ---
 name: expo-module
-description: Guide for creating and writing Expo native modules and views using the Expo Modules API (Swift, Kotlin, TypeScript). Covers module definition DSL, native views, shared objects, config plugins, lifecycle hooks, autolinking, and type system. Use when building or modifying native modules for Expo. Exclude migrations from the definition DSL to Expo Modules API 2.0 in Kotlin or Swift. Use expo-migrate-module (from the expo-experiments plugin) for those.
+description: Guide for creating and writing Expo native modules and views using the Expo Modules API (Swift, Kotlin, TypeScript). Covers module definition DSL, native views, shared objects, config plugins, lifecycle hooks, autolinking, and type system. Use when building or modifying native modules for Expo. Exclude migrations from the definition DSL to Expo Modules API 2.0 in Swift or Kotlin. Use expo-migrate-module (from the expo-experiments plugin) for those.
 license: MIT
 ---
 

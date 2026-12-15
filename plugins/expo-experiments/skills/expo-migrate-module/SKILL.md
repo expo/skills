@@ -1,12 +1,12 @@
 ---
 name: expo-migrate-module
-description: Migrate an existing Expo native module from the Expo Modules API 1.0 definition DSL to 2.0 (v2) with Android/Kotlin annotations or Apple/Swift macros. Use when migrating ModuleDefinition or definition() to @ExpoModule, @JS, @Event, @Record, @ExpoSharedObject, @SharedObject, or @ExpoView while preserving the JavaScript and TypeScript contract. Excludes creating new modules and general Expo SDK upgrades.
+description: Migrate an existing Expo native module from the Expo Modules API 1.0 definition DSL to 2.0 (v2) with Apple/Swift macros or Android/Kotlin annotations. Use when migrating ModuleDefinition or definition() to @ExpoModule, @JS, @Event, @Record, @SharedObject, @ExpoSharedObject, or @ExpoView while preserving the JavaScript and TypeScript contract. Excludes creating new modules and general Expo SDK upgrades.
 license: MIT
 ---
 
 # Migrate an Expo Module
 
-Migrate only the requested platforms. If both implementations exist and the scope is unclear, confirm which to migrate. When the user requests both platforms, apply the instructions for each independently.
+Migrate only the requested platforms. If both implementations exist and the scope is unclear, confirm which to migrate. When the user requests both platforms, migrate Swift first, then Kotlin.
 
 **Apple (Swift)**
 
@@ -14,7 +14,7 @@ Migrate the Swift side of an existing Expo module without changing its observabl
 
 **Android (Kotlin)**
 
-Migrate one Kotlin module class at a time. Preserve the JS/TypeScript contract and tests. Leave the Swift implementation and Apple registration alone during the Android migration.
+Leave the Swift implementation and Apple registration unchanged during the Android migration. Migrate one Kotlin module class at a time. Preserve the JS/TypeScript contract and tests.
 
 ## Prerequisite
 
@@ -40,7 +40,7 @@ For Android, use the Kotlin sections in the [migration map](references/migration
 
 Inspect repository instructions and the worktree before editing. Locate the Swift module classes, records, shared objects, native views, JS/TS bindings, tests, example app, podspec, `expo-module.config.json`, and installed or checked-out `expo-modules-core`.
 
-For Android, use the Kotlin module classes and the module's `android/build.gradle` or `android/build.gradle.kts` in place of the Swift sources and podspec. Use the same inventory for both platforms.
+For Android, locate the Kotlin module classes and the module's `android/build.gradle` or `android/build.gradle.kts`. Use the same inventory for both platforms.
 
 Inventory every exported item before rewriting it:
 
