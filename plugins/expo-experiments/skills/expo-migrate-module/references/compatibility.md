@@ -4,7 +4,7 @@ The Expo Modules API 2.0 design and implementation evolve across three packages:
 
 A fourth package, `expo-modules-cli`, provides the `expo-modules` command for module authors. `expo` depends on it and exposes the command as its own bin, so every project that depends on `expo` has it. Its `swift:check` and `swift:expand` commands run the macros of the installed `expo-modules-macros` version on Swift sources, without a build. See "Inspect the generated code".
 
-The macro and scanner checks apply to Swift. For Android, check the [Gradle setup](#android-gradle-setup), [capabilities](#android-capabilities), [migration hazards](#android-hazards), [classpath discovery](#android-classpath-discovery), and [app build](#android-build).
+The macro and scanner checks apply to Swift. For Android, check the [capabilities](#android-capabilities), [migration hazards](#android-hazards), [classpath discovery](#android-classpath-discovery), and [app build](#android-build).
 
 ## Find the actual declarations
 
@@ -24,24 +24,6 @@ grep -nE '^  case ' <path-to-ExpoModulesMacros.swift>
 In SDK 59, core declares `@ExpoModule`, `@JS`, `@Event`, `@SharedObject`, `@JSClass`, `@Record`, `@Union`, `@ViewProps`, `@ExpoView`, and `@ViewState`, the `@JS` options `.concurrent`, `.withAsync`, and `.cached`, and the `@Event` options `.inline` and `.blocking`.
 
 A declaration proves only that Swift recognizes the attribute, not that the code the macro generates will compile and run against the installed core.
-
-### Android Gradle setup
-
-Check the versions the project resolves. `expo-modules-core` 59.0.0 uses version `0.3.2` of both the Android runtime and the Gradle plugin.
-
-- `expo-modules-core/android/build.gradle` supplies `io.github.expo:expo-modules-v2-react`. Check the resolved artifact's sources for the annotations and base classes.
-- `expo-modules-core/expo-module-gradle-plugin` reads the `v2` flag and applies the Kotlin compiler plugin to the library.
-- `expo-modules-autolinking` applies the compiler plugin to `expo`, where it discovers modules on the compile classpath.
-
-In the **module's** `android/build.gradle`, keep `id 'expo-module-gradle-plugin'`. Add the flag to the existing `expoModule` block or create one.
-
-```groovy
-expoModule {
-  v2 true
-}
-```
-
-In `build.gradle.kts`, use `expoModule { v2 = true }`. If Gradle cannot resolve `expo-modules-v2-compiler-plugin`, check the Kotlin version. The artifact version includes the exact compiler version, for example `0.3.2-2.3.21`. Avoid pinning a different runtime or compiler in the module.
 
 ## Check paired core support
 
@@ -97,7 +79,7 @@ If a capability cannot be confirmed, keep that item in the 1.0 DSL.
 
 ### Android capabilities
 
-Compile the library with the resolved Kotlin plugin. Check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. Then build the host app to check discovery. If a feature is missing, keep the entire Kotlin class and its registration on 1.0.
+Check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. If a feature is missing, keep the entire Kotlin class and its registration on 1.0.
 
 ## Known migration hazards
 

@@ -32,7 +32,7 @@ Expo Modules API 2.0 is a **public beta** in SDK 59. Its docs are at https://doc
 - Read `references/example.md` for a full before/after walkthrough of one module through mixed mode to a complete migration. Consult it when you need to see how the per-member rules compose.
 - Read `references/compatibility.md` when the checked-out `expo-modules-core` version or branch is not known to support every requested macro. It explains how to verify the actual compile-time and runtime surface instead of guessing from a version number, gives the SDK 59 status of each capability, and shows how to run the module scanners and the `expo-modules-cli` checks.
 
-For Android, use the Kotlin sections in the [migration map](references/migration-map.md#kotlin-module) and [worked example](references/example.md#kotlin-before-migration). Check the [Gradle setup](references/compatibility.md#android-gradle-setup) before changing source.
+For Android, use the Kotlin sections in the [migration map](references/migration-map.md#kotlin-module) and [worked example](references/example.md#kotlin-before-migration).
 
 ## Workflow
 
@@ -72,7 +72,7 @@ Prefer an incremental mixed-mode result over speculative generated code. Keep `d
 
 #### Android (Kotlin)
 
-Check the resolved Kotlin compiler plugin and runtime against [each required capability](references/compatibility.md#android-capabilities). The two Kotlin APIs use different `Module` base classes. A 2.0 class cannot keep a 1.0 `definition()`. If a member is blocked or a view must stay on the DSL, keep the whole class and its registration on 1.0. Other classes in the same package can migrate.
+Check that the [Kotlin API supports each export](references/compatibility.md#android-capabilities). The two Kotlin APIs use different `Module` base classes. A 2.0 class cannot keep a 1.0 `definition()`. If a member is blocked or a view must stay on the DSL, keep the whole class and its registration on 1.0. Other classes in the same package can migrate.
 
 ### 3. Apply the migration
 
@@ -98,7 +98,7 @@ After each group, search for old DSL entries and call sites that should have mov
 
 #### Android (Kotlin)
 
-- Enable `expoModule { v2 true }` in the module's Gradle file. Switch to `io.github.expo.modules.v2.Module` and move `Name` to `@ExpoModule`. Replace all DSL entries before removing `definition()`.
+- Set `v2` to `true` in the module's `expoModule` Gradle block. Switch to `io.github.expo.modules.v2.Module` and move `Name` to `@ExpoModule`. Replace all DSL entries before removing `definition()`.
 - Remove only the migrated class from [the Android module list](references/compatibility.md#android-classpath-discovery). The compiler plugin discovers it.
 - Audit every `AsyncFunction`. A [suspending export](references/migration-map.md#kotlin-coroutines) starts on the JS thread. Move blocking I/O to `Dispatchers.IO` and UI work to `Dispatchers.Main`. Preserve queue ordering.
 - Preserve JS names, argument defaults, error codes, property mutability, constant caching, event payloads, and listener lifetimes. Migrate [views](references/migration-map.md#kotlin-views) only on request. Leave JS wrappers and public types unchanged unless the user requests an API change.
