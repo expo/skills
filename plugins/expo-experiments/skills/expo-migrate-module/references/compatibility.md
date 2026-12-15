@@ -1,8 +1,29 @@
 # Expo Modules API 2.0 Compatibility Checks
 
-Check the compiler plugin, runtime, and module discovery used by each target. The SDK version alone cannot confirm support. The Swift scanners only inspect Swift sources.
+For Android, check the [Gradle setup](#android-gradle-setup), [capabilities](#android-capabilities), [migration hazards](#android-hazards), [classpath discovery](#android-classpath-discovery), and [app build](#android-build). The macro and scanner checks apply to Swift.
+
+The Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim.
+
+A fourth package, `expo-modules-cli`, provides the `expo-modules` command for module authors. `expo` depends on it and exposes the command as its own bin, so every project that depends on `expo` has it. Its `swift:check` and `swift:expand` commands run the macros of the installed `expo-modules-macros` version on Swift sources, without a build. See "Inspect the generated code".
 
 ## Find the actual declarations
+
+Locate `ExpoModulesMacros.swift` in the target repository or installed dependencies (use your search tool, or portable shell commands - do not assume `rg` is installed):
+
+```bash
+find . -name 'ExpoModulesMacros.swift' -not -path '*/node_modules/.cache/*'
+```
+
+Inspect the macros that the user's source can import, and the options that `@JS` accepts:
+
+```bash
+grep -nE 'public macro (ExpoModule|JS|Event|SharedObject|JSClass|Record|Union|ViewProps|ExpoView|ViewState)' <path-to-ExpoModulesMacros.swift>
+grep -nE '^  case ' <path-to-ExpoModulesMacros.swift>
+```
+
+In SDK 59, core declares `@ExpoModule`, `@JS`, `@Event`, `@SharedObject`, `@JSClass`, `@Record`, `@Union`, `@ViewProps`, `@ExpoView`, and `@ViewState`, the `@JS` options `.concurrent`, `.withAsync`, and `.cached`, and the `@Event` options `.inline` and `.blocking`.
+
+A declaration proves only that Swift recognizes the attribute, not that the code the macro generates will compile and run against the installed core.
 
 ### Android Gradle setup
 
@@ -22,28 +43,7 @@ expoModule {
 
 In `build.gradle.kts`, use `expoModule { v2 = true }`. If Gradle cannot resolve `expo-modules-v2-compiler-plugin`, check the Kotlin version. The artifact version includes the exact compiler version, for example `0.3.2-2.3.21`. Avoid pinning a different runtime or compiler in the module.
 
-### Apple macro setup
-
-Check `expo-modules-macros`, `expo-modules-core`, and `expo-modules-jsi` together. The `expo-modules-cli` commands `swift:check` and `swift:expand` run the installed macros without a build. See [Inspect the generated code](#inspect-the-generated-code).
-
-Locate `ExpoModulesMacros.swift` in the target repository or installed dependencies (use your search tool, or portable shell commands - do not assume `rg` is installed):
-
-```bash
-find . -name 'ExpoModulesMacros.swift' -not -path '*/node_modules/.cache/*'
-```
-
-Inspect the macros that the user's source can import, and the options that `@JS` accepts:
-
-```bash
-grep -nE 'public macro (ExpoModule|JS|Event|SharedObject|JSClass|Record|Union|ViewProps|ExpoView|ViewState)' <path-to-ExpoModulesMacros.swift>
-grep -nE '^  case ' <path-to-ExpoModulesMacros.swift>
-```
-
-In SDK 59, core declares `@ExpoModule`, `@JS`, `@Event`, `@SharedObject`, `@JSClass`, `@Record`, `@Union`, `@ViewProps`, `@ExpoView`, and `@ViewState`, the `@JS` options `.concurrent`, `.withAsync`, and `.cached`, and the `@Event` options `.inline` and `.blocking`.
-
-A declaration proves only that Swift recognizes the attribute, not that the code the macro generates will compile and run against the installed core.
-
-## Check paired Swift core support
+## Check paired core support
 
 The three packages can drift independently, so a successful macro expansion does not prove the generated code links or is called at runtime. The binding hooks live in `expo-modules-core`. The value conversions, including free-form `Any`, `Task`, and closure callbacks, live in `expo-modules-jsi`. Search both.
 
@@ -67,15 +67,7 @@ Then exercise the member from the example app or a test, because a binding can l
 
 ## Capability gates
 
-Confirm each capability by compiling a minimal member and calling it from JS. If it fails, [keep the affected Kotlin class or Swift member on 1.0](migration-map.md#mixed-mode).
-
-### Android capabilities
-
-Compile the library with the resolved Kotlin plugin. Check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. Then build the host app to check discovery.
-
-### Apple capabilities
-
-The table describes SDK 59. Check the installed Swift macros and the corresponding core or JSI hooks before relying on a feature.
+Treat these as independent capabilities. Confirm each by compiling a minimal member that uses it, then calling it from JS. The SDK 59 column records what SDK 59 provides at the floor in `SKILL.md`. Use it to decide where to look first, not in place of the checks.
 
 | Capability | Macro surface | Hook to grep (internal) | SDK 59 | Confirm by |
 | --- | --- | --- | --- | --- |
@@ -101,17 +93,15 @@ The table describes SDK 59. Check the installed Swift macros and the correspondi
 | Typed N-case unions | `@Union` | `Union` macro declaration and `UnionCaseMismatch` | yes | round-tripping each case through the JS boundary |
 | Autolinked `@ExpoModule` discovery | none, it is a build-time step | `scanPackages` in `expo-modules-autolinking` | yes | the module loading without an `apple.modules` list |
 
+If a capability cannot be confirmed, keep that item in the 1.0 DSL.
+
+### Android capabilities
+
+Compile the library with the resolved Kotlin plugin. Check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. Then build the host app to check discovery. If a feature is missing, keep the entire Kotlin class and its registration on 1.0.
+
 ## Known migration hazards
 
-On both platforms, test async execution before the first suspension, omitted arguments, event wire names, and overlapping union cases. Check [threading and dispatch](migration-map.md#async-functions) against the original implementation.
-
-### Android hazards
-
-- A Kotlin class cannot keep DSL entries after it switches base classes. Confirm that siblings on 1.0 still resolve through the module list.
-- A Kotlin event emitted on the JS thread can invoke listeners immediately. Check reentrant calls and listener cleanup.
-- The module context is unavailable during construction. Check initialization timing and access to scoped services.
-
-### Apple hazards
+Use this only as a warning list; installed source wins.
 
 - Async threading changed architecturally, not just syntactically: a 2.0 `async` member starts on the JS thread and leaves it at the first suspension point, where a 1.0 `AsyncFunction` never ran there. A verbatim migration can move blocking work onto the JS thread with no signature change. `@JS(.concurrent)` restores the 1.0 behavior. In Swift 6 language mode, `.concurrent`, `.withAsync`, and a detached `Task` need the module or shared object to be `@unchecked Sendable`, which `@ExpoModule` and `@SharedObject` add. See the threading section in `references/migration-map.md`.
 - Same-JS-name `@JS` overload grouping and dispatch were designed but never built. The plugin reports two `@JS` members with one JS name on one object as a build error. A shared object's static and instance members bind onto different JS objects, so they can share a name.
@@ -128,7 +118,13 @@ On both platforms, test async execution before the first suspension, omitted arg
 - A no-payload `@Event` (`() -> Void`) sends `undefined`. A 1.0 `sendEvent("name")` without a body sent `{}`.
 - `OnAppContextDestroys` has no 2.0 hook. It stays in `definition()`. `OnAppEntersForeground`, `OnAppBecomesActive`, and `OnAppEntersBackground` map to hooks.
 
-## Swift macro features that affect a migration
+### Android hazards
+
+- A Kotlin class cannot keep DSL entries after it switches base classes. Confirm that siblings on 1.0 still resolve through the module list.
+- A Kotlin event emitted on the JS thread can invoke listeners immediately. Check reentrant calls and listener cleanup.
+- The module context is unavailable during construction. Check initialization timing and access to scoped services.
+
+## Macro features that affect a migration
 
 All of them are present at the `expo` `59.0.0` floor in `SKILL.md`.
 
@@ -186,15 +182,7 @@ The package is `expo-modules-macros`, formerly `@expo/expo-modules-macros-plugin
 
 ## Autolinked module discovery
 
-Preserve the JS lookup key and every unrelated entry in `expo-module.config.json`. The two platforms discover 2.0 classes differently.
-
-### Android classpath discovery
-
-The Kotlin compiler plugin discovers `@ExpoModule` classes on the compile classpath when `expo` builds. Remove the migrated class's fully qualified entry from `android.modules` or the matching `android.projects[].modules`. Entries can be strings or objects with a `class` field. Drop the list if empty. Keep 1.0 classes, services, publication settings, `platforms`, and the Apple config intact. Never register the same JS name through both paths.
-
-### Apple source discovery
-
-Keep the existing Apple configuration and Swift class names. A migrated class must remain `public` or `open`. Remove the list only when the user asks and every module class qualifies. Autolinking scans package sources when it generates the modules provider.
+Autolinking scans the package sources for `@ExpoModule` classes when it generates the modules provider. The rules that matter for a migration:
 
 - When `expo-module.config.json` has an `apple.modules` list, even an empty one, autolinking uses only that list and ignores the scan.
 - Without the list, it links every scanned class that is `public` or `open` and compiles for the target platform. An `internal` class gets a warning, and a lower access level opts the class out silently.
@@ -221,9 +209,13 @@ The script resolves `expo`, then `expo-modules-core` from it, then `expo-modules
 
 `scanExports` reports the macro-declared surface under `exports`: `modules`, `sharedObjects`, `classes`, `records`, `enums`, `unions`, and `views`. Each module lists its `functions`, `properties`, `events` (with `jsName`, `payload`, and `dispatch`), and `classes`. Compare it against the inventory from step 1. It does not report members that stay in the DSL.
 
+### Android classpath discovery
+
+The Kotlin compiler plugin discovers `@ExpoModule` classes on the compile classpath when `expo` builds. In `expo-module.config.json`, remove the migrated class's fully qualified entry from `android.modules` or the matching `android.projects[].modules`. Entries can be strings or objects with a `class` field. Drop the list if empty. Keep 1.0 classes, services, publication settings, `platforms`, and the Apple config intact. Never register the same JS name through both paths.
+
 ## Inspect the generated code
 
-For Swift, `expo-modules-cli` has two commands that run the macros on Swift sources without a build. Both find the `expo-modules-macros` version through the package's `expo` and `expo-modules-core`, which is the version the iOS build compiles with. Run them from the module package root:
+`expo-modules-cli` has two commands that run the macros on Swift sources without a build. Both find the `expo-modules-macros` version through the package's `expo` and `expo-modules-core`, which is the version the iOS build compiles with. Run them from the module package root:
 
 ```bash
 # Only the macro errors and warnings, and a summary. The exit code is 1 when there is an error.
@@ -240,7 +232,16 @@ Use `swift:check` to find a macro error fast, and `swift:expand` to see why a bi
 
 ## Integration verification
 
-Use the target project's own build and test commands for each requested platform.
+Use the target project's own commands. A robust sequence is:
+
+1. Run macro/unit tests if working inside the macros package.
+2. Run `npx --no-install expo-modules swift:check ios` on the module's iOS sources.
+3. Compile the migrated native module against the installed core.
+4. Re-run CocoaPods installation when plugin dependencies or injection changed.
+5. Restart Xcode after swapping a macro plugin binary; cleaning DerivedData alone may not reload it.
+6. Build the example app and execute existing JS/TS behavior tests.
+
+Do not report a migration complete based only on `swift:check`, `swift:expand`, or textual expansion tests.
 
 ### Android build
 
@@ -255,13 +256,5 @@ Use the host app's Android directory and adapt the Gradle project name, variant,
 If the module also ships a prebuilt AAR, confirm Gradle builds the edited sources. Check `expo.autolinking.android.buildFromSource` in the app's `package.json`. A library compile alone cannot verify app-level discovery.
 
 If a module is missing, check both the library's `v2` flag and the app's autolinking before changing any JS.
-
-### Apple build
-
-1. Run macro tests if working inside the macros package. Run `npx --no-install expo-modules swift:check ios` on the module's iOS sources.
-2. If dependencies or plugin flags changed, reinstall JS dependencies as needed and run the project's CocoaPods installation workflow. Restart Xcode after swapping the plugin binary.
-3. Build the module against the installed core, then build the example app. Check `apple.modules` or run `scanPackages` and compare `scanExports` with the migrated members.
-
-### Both platforms
 
 Run the native and JS/TS tests. Launch the rebuilt app and resolve every affected module by its original name. Exercise omitted arguments, error codes, property writes, repeated constant reads, event payloads, and teardown. Construct and release shared objects. For views, render the existing wrapper, update and remove props, and check events and ref methods.
