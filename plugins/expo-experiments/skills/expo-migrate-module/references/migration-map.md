@@ -292,6 +292,7 @@ fun add(a: Double, b: Double): Double = a + b
 
 - `@JS` functions take up to eight positional arguments. The compiler rejects default parameter values, `vararg`, and duplicate JS export names. JS can omit trailing nullable arguments, which arrive as `null`. Apply a fallback in the body only if the contract treats omission and `null` alike.
 - Preserve `expo.modules.kotlin.exception.CodedException` subclasses and codes. Check both rejected promises and synchronous throws. Even an async call can throw synchronously on the wrong argument count.
+- 2.0 has no converter for `android.os.Bundle`, `ReadableMap`, `WritableMap`, `android.graphics.Color`, `java.util.Date`, `Short`, `Byte`, or `ValueOrUndefined<T>`. A `@JS` or `@Event` signature with one of these types fails the build with `@JS does not support the value type ...`. Replace a `Bundle` payload with a `@Record` or a `Map<String, Any>` that keeps the same JS shape. If a class depends on other 1.0 conversions, keep it on 1.0.
 
 #### Kotlin coroutines
 
@@ -349,6 +350,8 @@ Do not map a 1.0 `Property` getter to `.cached` or a `lazy var`. A `Property` ge
 ### Kotlin properties
 
 Use `@JS val` with a getter for a live read, or `@JS var` with the original getter and setter. Add `@Constant` to a getter-only `@JS val` for a constant. JS caches the first read. Keep context-dependent work out of initializers.
+
+As in Swift, setter visibility does not control JS mutability. Every `@JS var` gets a JS setter, also with `private set`. For a read-only 1.0 `Property` that is backed by mutable state, keep the state in a separate `private var` and expose a `@JS val` with a `get()`. A `final` stored `@JS val` with the default getter is a constant even without `@Constant` when its type is a scalar, `String`, an enum, `Duration`, or a type that converts to a string, such as `Uri`, `URL`, `File`, or `UUID`. JS caches its first read, so use a `get()` for a live value.
 
 ```kotlin
 @JS
@@ -423,7 +426,7 @@ private fun report(percent: Double) = onProgress(ProgressEvent(percent))
 ```
 
 - For `sendEvent("ready")` with an empty object, use `event<Map<String, String>>()` and send `emptyMap()` to preserve `{}`.
-- Move `OnStartObserving` and `OnStopObserving` into the event callbacks. They run on the first subscription and last removal **per event**. If several events share a receiver, check their `isObserved` flags before unregistering it.
+- Move `OnStartObserving` and `OnStopObserving` into the event callbacks. They run on the first subscription and last removal **per event**, while 1.0 ran them once for the whole module. If several events share a receiver, guard both the registration and the unregistration, for example with an `isRegistered` flag or the `isObserved` flags of the other events. Otherwise a JS subscription to two events registers the receiver twice.
 - Emission on the JS thread calls listeners immediately. Other threads schedule delivery, so finish updating state first and avoid mutating the payload afterward.
 
 ## Shared objects
@@ -506,9 +509,9 @@ Instance members bind onto the class prototype, while `static`/`class` members b
 
 ### Kotlin shared objects
 
-Replace a `Class` block with `@ExpoSharedObject("Cache")` on a subclass of `io.github.expo.modules.v2.SharedObject`. List the class in its module with `@ExpoModule("Storage", classes = [Cache::class])`. Mark the JS constructor with `@JS constructor` and expose instance members with `@JS`. Move release cleanup to `sharedObjectDidRelease()`. If the 1.0 code passed `appContext` to the constructor and the object can be created off the JS thread, pass the module's `context` to `SharedObject(context)`. The no-argument constructor gets the context only on the JS thread.
+Replace a `Class` block with `@ExpoSharedObject("Cache")` on a subclass of `io.github.expo.modules.v2.SharedObject`. List the class in its module with `@ExpoModule("Storage", classes = [Cache::class])`. Mark the JS constructor with `@JS constructor` and expose instance members with `@JS`. Move release cleanup to `sharedObjectDidRelease()`. Drop the 1.0 `AppContext` or `RuntimeContext` super argument and call `SharedObject()`. If the object can be created off the JS thread, call `SharedObject(context)` with the module's `context` instead: the no-argument constructor gets the context only on the JS thread.
 
-A single public constructor can become callable from JS even without `@JS`. Check that `new Storage.Cache(...)` is supposed to work. A listed class needs a JS constructor. SDK 59's Kotlin plugin has no equivalent for static JS members on a shared object. Keep the module on 1.0 if moving a member would change its JS receiver.
+A single public constructor can become callable from JS even without `@JS`. Check that `new Storage.Cache(...)` is supposed to work. A listed class needs a JS constructor: listing a class without one fails the build with `@ExpoModule(classes = [...]) cannot expose ...`. A 1.0 `Class` without a `Constructor`, whose instances only native functions return, stays out of `classes = [...]`. An `@ExpoSharedObject` class registers when it loads, so functions can still return its instances. SDK 59's Kotlin plugin has no equivalent for static JS members on a shared object. Keep the module on 1.0 if moving a member would change its JS receiver.
 
 ## Records
 
