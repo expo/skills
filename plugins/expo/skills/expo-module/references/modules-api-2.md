@@ -3,13 +3,14 @@
 Expo Modules API 2.0 writes the Swift side of a module as plain declarations with macros, instead of a `definition()` DSL. A compiler plugin generates the code that binds them to JavaScript. The macros come with `ExpoModulesCore`, so the iOS build needs no extra setup.
 
 - It is a **beta** in SDK 59 and later (`expo` 59.0.0 or later). The API can still change. Tell the user this before you write a large module with it.
-- This skill uses it for **iOS only**. Write the Android side with the module definition DSL (`references/native-module.md`), with the same module name and the same JavaScript API.
+- It needs Xcode with Swift 6.3 or later, and iOS 16.4, tvOS 16.4, or macOS 13.4 or later. The module can use the Swift 5 or Swift 6 language mode.
+- This skill uses it for **iOS only**. API 2.0 also has Kotlin annotations, which this skill doesn't cover. Write the Android side with the module definition DSL (`references/native-module.md`), with the same module name and the same JavaScript API.
 - Docs: https://docs.expo.dev/modules/v2/overview/
 
 ## Set up a module
 
 1. Scaffold the module with `create-expo-module` (`references/create-expo-module.md`).
-2. In `expo-module.config.json`, remove the `apple` object with its `modules` list. Without the list, autolinking scans the Swift files for `@ExpoModule` classes. Keep `android.modules` for the Kotlin DSL module:
+2. In `expo-module.config.json`, remove the `modules` list from the `apple` object. Remove the `apple` object only when nothing else is left in it, and keep other keys, such as `appDelegateSubscribers`. Without the list, autolinking scans the Swift files for `@ExpoModule` classes. Keep `android.modules` for the Kotlin DSL module:
 
    ```json
    {
@@ -46,6 +47,7 @@ Rules for the module class:
 - Keep `: Module`. `@Event` needs it, and the lifecycle hooks below override methods of `Module`.
 - `@JS` works only on members in the class body. `@JS` on a member of an extension, on a module `init`, on a `static` member of a module, or on a generic function is a build error.
 - `@ExpoModule` adds an `@unchecked Sendable` conformance, so you don't need to declare it. Keep state that more than one thread uses behind a lock or an actor.
+- `@ExpoModule`, `@SharedObject`, and `@JSClass` isolate each `@JS` member to `JavaScriptActor`, except `.concurrent` and `.withAsync` functions, and members that are `nonisolated` or isolated to another global actor, such as `@MainActor`. So the lifecycle hooks, such as `didCreate()`, and the body of a `.concurrent` function can't read or write a `@JS` property synchronously: it is a build error, and `swift:check` doesn't report it. For a property that more than one thread uses, keep the value in a `Mutex` of `ExpoModulesCore` (`private let value = Mutex(0)`) and mark the `@JS` property `nonisolated`.
 
 ## Check the macros and generate TypeScript types
 
@@ -114,6 +116,7 @@ func impactAsync(style: ImpactStyle) async {
 func readText(path: String) throws -> String { ... }
 
 // A synchronous function can return a Task. JavaScript gets a promise that settles with its result.
+// Task { } inherits JavaScriptActor, so its work before the first await runs on the JavaScript thread. Use Task.detached { } for blocking work.
 @JS
 func fetchAsync(url: URL) -> Task<Data, any Error> {
   Task { try await URLSession.shared.data(from: url).0 }
@@ -179,7 +182,8 @@ subscription.remove();
 ```
 
 - Call the property from any thread to send the event. By default, the event is scheduled on the JavaScript thread and the listeners run later.
-- `() -> Void` is an event without a payload. JavaScript gets `undefined`.
+- When the Android side uses the DSL, pass the name that it uses in `Events(...)`, such as `@Event("onProgress")`, so both platforms send the same event.
+- `() -> Void` is an event without a payload. JavaScript gets `undefined`. A DSL `sendEvent` without a body sends `{}`, so when Android stays on the DSL, give the event an empty record payload (`@Record struct EmptyEvent {}`), which sends `{}` on both platforms.
 - A payload with `Any`, such as `[String: Any]`, needs `sending`: `var onInfo: (sending [String: Any]) -> Void`.
 - `@Event(.inline)` runs the listeners before the call returns, when the call is on the JavaScript thread. On other threads, it schedules the event. It never blocks.
 - `@Event(.blocking)` runs the listeners before the call returns, on any thread. A call from another thread waits for the JavaScript thread. It can freeze the UI or deadlock. Never call it from an `async` function. Prefer `.inline`.
@@ -268,7 +272,7 @@ struct Options {
 
 - Every stored property is a field, except `static`, `private`, `fileprivate`, `lazy`, and computed properties. There is no `@Field`.
 - A record is a struct, or a `final` class with no inheritance clause. Declare the conformances of a class in an extension.
-- A `let` field with a default value is a build error. A `private` stored property needs a default value.
+- A `let` field with a default value is a build error. A `private` or `fileprivate` stored property needs a default value, unless it is an optional `var`.
 - A missing required field throws `RecordPropertyRequiredException`.
 - A record converts only from and to JavaScript values, not from a native dictionary.
 

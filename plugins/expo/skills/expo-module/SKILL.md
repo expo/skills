@@ -17,9 +17,7 @@ Complete reference for building native modules and views using the Expo Modules 
 - Adding Android, Apple, or web support to an existing Expo module
 - Editing `expo-module.config.json`, config plugins, or lifecycle hooks
 
-To migrate an existing Swift module from the definition DSL to the Expo Modules API 2.0 macros (`@ExpoModule`, `@JS`, `@Event`), use the `expo-migrate-module` skill (from the `expo-experiments` plugin) instead.
-
-For an Android migration to the Expo Modules API 2.0 Kotlin annotations, use the same `expo-migrate-module` skill.
+To migrate an existing module from the definition DSL to Expo Modules API 2.0 (the Swift macros `@ExpoModule`, `@JS`, `@Event`, or the Kotlin annotations), use the `expo-migrate-module` skill (from the `expo-experiments` plugin) instead.
 
 ## References
 
@@ -40,10 +38,10 @@ references/
 
 The Expo Modules API has two ways to write the native side:
 
-- **Module definition DSL**: a `definition()` function with `Name`, `Function`, `AsyncFunction`, `View`, and other components. It is stable. Use it for Android (Kotlin), and for modules that already use it.
+- **Module definition DSL**: a `definition()` function with `Name`, `Function`, `AsyncFunction`, `View`, and other components. It is stable. Use it for Android (Kotlin), and for modules that already use it. If a Kotlin module class already uses Expo Modules API 2.0 (imports from `io.github.expo.modules.v2`, and `v2 true` in the `expoModule` block of `android/build.gradle`), keep it on 2.0, because a Kotlin class can't mix the two APIs.
 - **Expo Modules API 2.0**: Swift macros (`@ExpoModule`, `@JS`, `@Event`) on plain declarations. It is a **beta** in SDK 59 and later, and its API can still change. Use it for iOS (Swift) when the user asks for it or the module already uses it. On SDK 59 or later, you can suggest it for a new iOS module. Check the version with `npm ls expo` or the lockfile: it needs `expo` 59.0.0 or later.
 
-With API 2.0 on iOS, keep the Android side on the DSL. Give both platforms the same module name and the same JavaScript API. See "Expo Modules API 2.0 (iOS)" below.
+API 2.0 also has Kotlin annotations, but this skill covers API 2.0 only for iOS. So with API 2.0 on iOS, write the Android side of a new module with the DSL. Give both platforms the same module name and the same JavaScript API, including event names and payloads. See "Expo Modules API 2.0 (iOS)" below.
 
 ## Quick Start
 
@@ -178,13 +176,14 @@ public final class MyModule: Module {
     // ...
   }
 
-  // JavaScript listens to "progress": the name drops the "on" prefix.
-  @Event
+  // Without a name, @Event drops the "on" prefix and sends "progress".
+  // Pass the name that the Android DSL uses in Events(...), so both platforms send "onProgress".
+  @Event("onProgress")
   var onProgress: (ProgressEvent) -> Void
 }
 ```
 
-- Scaffold with `create-expo-module`. Then remove the `apple` object with its `modules` list from `expo-module.config.json`, so autolinking finds the `@ExpoModule` class. Keep `android.modules`.
+- Scaffold with `create-expo-module`. Then remove the `modules` list from the `apple` object of `expo-module.config.json`, so autolinking finds the `@ExpoModule` class. Remove the `apple` object only when nothing else is left in it. Keep `android.modules`.
 - Make the module class `public`, and do not add `Name(...)` or `definition()` for the 2.0 members.
 - An `async` `@JS` function returns a promise, but it starts on the JavaScript thread. Use `@JS(.concurrent)` for long work, and `@MainActor` for main-thread work.
 - After each change, run `npx --no-install expo-modules swift:check ios`. Generate the TypeScript types with `npx --no-install expo-modules typegen`.
