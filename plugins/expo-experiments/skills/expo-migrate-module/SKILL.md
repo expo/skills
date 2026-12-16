@@ -1,12 +1,20 @@
 ---
 name: expo-migrate-module
-description: Migrate an existing Apple/Swift Expo native module from the Expo Modules API 1.0 definition DSL to the 2.0 macro API (sometimes called v2) while preserving its JavaScript and TypeScript contract. Use when converting or incrementally adopting @ExpoModule, @JS, @Event, @SharedObject, @Record, or @ExpoView in an existing module. Do not use for creating a new module, general Expo SDK upgrades, or Android/Kotlin migrations. Requires Expo SDK 59 or later.
+description: Migrate an existing Expo native module from the Expo Modules API 1.0 definition DSL to 2.0 (v2) with Apple/Swift macros or Android/Kotlin annotations. Use when migrating ModuleDefinition or definition() to @ExpoModule, @JS, @Event, @Record, @SharedObject, @ExpoSharedObject, or @ExpoView while preserving the JavaScript and TypeScript contract. Excludes creating new modules and general Expo SDK upgrades. Requires Expo SDK 59 or later.
 license: MIT
 ---
 
 # Migrate an Expo Module
 
+Migrate only the requested platforms. If both implementations exist and the scope is unclear, confirm which to migrate. When the user requests both platforms, migrate Swift first, then Kotlin.
+
+**Apple (Swift)**
+
 Migrate the Swift side of an existing Expo module without changing its observable JS API. Treat the current JS/TypeScript surface and tests as the compatibility contract. Leave Kotlin on the 1.0 DSL unless the user explicitly expands the task.
+
+**Android (Kotlin)**
+
+Leave the Swift implementation and Apple registration unchanged during the Android migration. Migrate one Kotlin module class at a time. Preserve the JS/TypeScript contract and tests.
 
 ## Prerequisite
 
@@ -16,7 +24,7 @@ Check the example app's own dependencies too, not only the module root. The exam
 
 This is a floor, not a guarantee: the API can still change, so step 2 must still verify the installed source.
 
-Expo Modules API 2.0 is a **public beta** in SDK 59. Its docs are at https://docs.expo.dev/modules/v2/overview/, and the migration guide is at https://docs.expo.dev/modules/v2/migrate/from-v1/. The API can still change. Say this to the user before a large migration, and prefer incremental mixed mode over converting a module wholesale.
+Expo Modules API 2.0 is a **public beta** in SDK 59. Its docs are at https://docs.expo.dev/modules/v2/overview/, and the migration guide is at https://docs.expo.dev/modules/v2/migrate/from-v1/. The API can still change. Say this to the user before a large migration. On Apple platforms, prefer incremental mixed mode over converting a module wholesale. A Kotlin class can't mix the two APIs, so on Android migrate one whole class at a time.
 
 ## References
 
@@ -24,11 +32,15 @@ Expo Modules API 2.0 is a **public beta** in SDK 59. Its docs are at https://doc
 - Read `references/example.md` for a full before/after walkthrough of one module through mixed mode to a complete migration. Consult it when you need to see how the per-member rules compose.
 - Read `references/compatibility.md` when the checked-out `expo-modules-core` version or branch is not known to support every requested macro. It explains how to verify the actual compile-time and runtime surface instead of guessing from a version number, gives the SDK 59 status of each capability, and shows how to run the module scanners and the `expo-modules-cli` checks.
 
+For Android, use the Kotlin sections in the [migration map](references/migration-map.md#kotlin-module) and [worked example](references/example.md#kotlin-before-migration).
+
 ## Workflow
 
 ### 1. Establish the contract
 
 Inspect repository instructions and the worktree before editing. Locate the Swift module classes, records, shared objects, native views, JS/TS bindings, tests, example app, podspec, `expo-module.config.json`, and installed or checked-out `expo-modules-core`.
+
+For Android, locate the Kotlin module classes and the module's `android/build.gradle` or `android/build.gradle.kts`. Use the same inventory for both platforms.
 
 Inventory every exported item before rewriting it:
 
@@ -44,6 +56,8 @@ Use the TypeScript declarations and JS call sites to resolve ambiguity. Do not s
 
 ### 2. Verify the available 2.0 surface
 
+#### Apple (Swift)
+
 Inspect the macro declarations and matching core hooks in the dependency actually used by the target. Do not assume that all items in the 2.0 design are present because one macro compiles.
 
 Classify each 1.0 item as:
@@ -56,7 +70,13 @@ A DSL member that takes or returns `JavaScriptValue` does not compile since SDK 
 
 Prefer an incremental mixed-mode result over speculative generated code. Keep `definition()` for any remaining DSL elements; delete it only when it is empty and the resolved module name is preserved by `@ExpoModule`.
 
+#### Android (Kotlin)
+
+Check that the [Kotlin API supports each export](references/compatibility.md#android-capabilities). The two Kotlin APIs use different `Module` base classes. A 2.0 class cannot keep a 1.0 `definition()`. If a member is blocked or a view must stay on the DSL, keep the whole class and its registration on 1.0. Other classes in the same package can migrate.
+
 ### 3. Apply the migration
+
+#### Apple (Swift)
 
 Migrate one semantic group at a time: module naming, functions, properties/constants, events, shared objects, records, then views. Keep the diff narrow.
 
@@ -70,13 +90,22 @@ Follow these invariants:
 - `@Event(sync:)` does not exist. Map a 1.0 `sendEvent` to a default `@Event`. Use the `.inline` or `.blocking` option only when the user asks for listeners that run before the call returns.
 - Map `OnAppEntersForeground`, `OnAppBecomesActive`, and `OnAppEntersBackground` to the `appWillEnterForeground()`, `appDidBecomeActive()`, and `appDidEnterBackground()` hooks. Keep `OnAppContextDestroys` in `definition()`: 2.0 has no hook for it.
 - Keep the JS payload of every event. A `() -> Void` `@Event` sends `undefined`, but a 1.0 `sendEvent("name")` without a body sent `{}`. When JS code reads that payload, give the event an empty `@Record` payload type, which encodes to `{}`, or ask the user before you change it.
-- Keep `expo-module.config.json` as it is. When it has an `apple.modules` list (even an empty one), autolinking links only those classes. The entries are bare Swift class names, so renaming a class during migration detaches the module silently: it builds, then is absent at runtime. Without the list, autolinking links the `public` or `open` `@ExpoModule` classes that it finds in the package sources. It does not find a class that is still on the 1.0 DSL alone. A migrated class must stay `public` or `open` in both cases. Remove the list only when the user asks and every module class qualifies.
-- Do not change Kotlin, JS wrappers, or public `.d.ts` files unless the user requested an API change.
+- Keep the `apple` part of `expo-module.config.json` as it is. When it has an `apple.modules` list (even an empty one), autolinking links only those classes. The entries are bare Swift class names, so renaming a class during migration detaches the module silently: it builds, then is absent at runtime. Without the list, autolinking links the `public` or `open` `@ExpoModule` classes that it finds in the package sources. It does not find a class that is still on the 1.0 DSL alone. A migrated class must stay `public` or `open` in both cases. Remove the list only when the user asks and every module class qualifies.
+- During the Swift migration, do not change Kotlin. Do not change JS wrappers or public `.d.ts` files unless the user requested an API change.
 - Never write macro-generated symbols into the module's source. The macro emits them; hand-writing or overriding them is not part of a migration.
 
 After each group, search for old DSL entries and call sites that should have moved. Avoid broad formatting or unrelated cleanup.
 
+#### Android (Kotlin)
+
+- In `android/build.gradle`, set `v2 true` (`v2 = true` in `build.gradle.kts`) in the `expoModule` block. The block comes from the `expo-module-gradle-plugin` plugin. If the module still uses the legacy `ExpoModulesCorePlugin.gradle` script, switch to the plugin first. Switch to `io.github.expo.modules.v2.Module` and move `Name` to `@ExpoModule`. Replace all DSL entries before removing `definition()`.
+- Remove only the migrated class from [the Android module list](references/compatibility.md#android-classpath-discovery). The compiler plugin discovers it.
+- Audit every `AsyncFunction`. A [suspending export](references/migration-map.md#kotlin-coroutines) starts on the JS thread. Move blocking I/O to `Dispatchers.IO` and UI work to `Dispatchers.Main`. 1.0 async calls ran one at a time, so [preserve their order](references/migration-map.md#kotlin-coroutines) where callers rely on it.
+- Preserve JS names, argument defaults, error codes, property mutability, constant caching, event payloads, and listener lifetimes. Migrate [views](references/migration-map.md#kotlin-views) only on request. Leave JS wrappers and public types unchanged unless the user requests an API change.
+
 ### When a 2.0 equivalent is missing or a group fails
+
+#### Apple (Swift)
 
 When step 2 classified an item as **Blocked**, or a migrated group fails to build or breaks the contract, do not force it. Stop on that group and:
 
@@ -95,7 +124,13 @@ When step 2 classified an item as **Blocked**, or a migrated group fails to buil
 
 Keep going with the groups that do migrate cleanly; one blocked member does not block the rest.
 
+#### Android (Kotlin)
+
+If a class cannot migrate safely, undo only your migration of that class and restore its 1.0 registration. A Kotlin class has no mixed mode, so keeping the whole class on 1.0 is the only fallback. Continue with independent classes. When a missing 2.0 feature blocks the class, offer a tracking issue on `expo/expo` as in the Apple steps above, and confirm with the user before posting. Report what blocked the migration.
+
 ### 4. Verify behavior
+
+#### Apple (Swift)
 
 Run the narrowest available checks first, then the real integration surface:
 
@@ -109,9 +144,15 @@ Run the narrowest available checks first, then the real integration surface:
 
 Expansion alone is insufficient: `swift:check` runs only the macros, so generated code with no diagnostics can still fail to link or run against a mismatched core. If dependencies changed or macro plugin flags are missing, reinstall JS dependencies as appropriate, run the repository's CocoaPods installation workflow, and restart Xcode before diagnosing plugin communication failures.
 
+#### Android (Kotlin)
+
+Run the [Gradle and runtime checks](references/compatibility.md#android-build) and the available JS/TS tests. Resolve both migrated and remaining DSL modules by their original names in the rebuilt app. Compare every export with the inventory from step 1. Check for duplicate registrations and stale DSL entries. If no host app is available, report which checks remain unverified.
+
 ## Handoff
 
 Never print macro-generated or core-internal symbol names to the user. `references/compatibility.md` cites them so you can grep for them, and the `swift:expand` output is full of them, but they are implementation details that change between plugin revisions, and they are noise in a report. Name a capability by its macro (`@JS static`, `@Event(.blocking)`) and by observable JS behavior. Say "the installed core does not support this event option yet", not the name of the missing method. The exception is a tracking issue on `expo/expo`, where the specific missing hook is the point.
+
+For Android, identify each migrated or blocked class by name and describe its public annotations and JS behavior. Omit compiler-generated symbols.
 
 Report:
 

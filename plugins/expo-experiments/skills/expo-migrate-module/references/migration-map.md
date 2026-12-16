@@ -2,6 +2,8 @@
 
 Use this reference while editing. Preserve behavior first; macro adoption is secondary.
 
+The Swift macro and DSL rules apply to Apple platforms. For Android, use the Kotlin subsection of each feature and the [contract checklist](#contract-checklist).
+
 ## Module and naming
 
 Convert the module class, carry the name into `@ExpoModule("...")`, and remove `Name(...)`:
@@ -22,6 +24,19 @@ public final class CameraModule: Module {}
 Always carry a custom 1.0 name into `@ExpoModule("...")`. Without an argument, the name defaults to the Swift class name. Core reads the `@ExpoModule` name only when `definition()` has no `Name(...)` entry, so a stale `Name(...)` silently wins in mixed mode. Remove it, then verify that the module still resolves under its expected JS name.
 
 Keep the `Module` superclass. `@ExpoModule` also works on a class without one, but removing it is not part of a migration: `sendEvent` and the overridable lifecycle hooks come from it.
+
+### Kotlin module
+
+Replace `expo.modules.kotlin.modules.Module` with `io.github.expo.modules.v2.Module`. Import the annotations from `io.github.expo.modules.v2`. Keep the module constructible without arguments.
+
+Move `Name("Camera")` to `@ExpoModule("Camera")`. Without an explicit name, the plugin uses the Kotlin class name. Keep the existing `requireNativeModule("Camera")` lookup.
+
+```kotlin
+@ExpoModule("Camera")
+class CameraModule : Module()
+```
+
+Replace every DSL entry, then remove `definition()` and the `ModuleDefinition` import. Remove only this class from the [Android module list](compatibility.md#android-classpath-discovery) in the same change.
 
 ## Functions
 
@@ -262,6 +277,36 @@ func process(input: String) async throws -> String {
 }
 ```
 
+### Kotlin functions
+
+Move `Function` to `@JS fun`. Use the original JS name explicitly when the Kotlin method has a different name.
+
+```kotlin
+// 1.0
+Function("sum") { a: Double, b: Double -> a + b }
+
+// 2.0
+@JS("sum")
+fun add(a: Double, b: Double): Double = a + b
+```
+
+- `@JS` functions take up to eight positional arguments. The compiler rejects default parameter values, `vararg`, and duplicate JS export names. JS can omit trailing nullable arguments, which arrive as `null`. Apply a fallback in the body only if the contract treats omission and `null` alike.
+- Preserve `expo.modules.kotlin.exception.CodedException` subclasses and codes. Check both rejected promises and synchronous throws. Even an async call can throw synchronously on the wrong argument count.
+- 2.0 has no converter for `android.os.Bundle`, `ReadableMap`, `WritableMap`, `android.graphics.Color`, `java.util.Date`, `Short`, `Byte`, or `ValueOrUndefined<T>`. A `@JS` or `@Event` signature with one of these types fails the build with `@JS does not support the value type ...`. Replace a `Bundle` payload with a `@Record` or a `Map<String, Any>` that keeps the same JS shape. If a class depends on other 1.0 conversions, keep it on 1.0.
+
+#### Kotlin coroutines
+
+A `@JS suspend fun` starts on the JS thread. Audit the work before the first suspension. Replace `AsyncFunction` (including `Coroutine` bodies) with `@JS suspend fun`. Return the result or throw to reject the promise. Drop the trailing `expo.modules.kotlin.Promise` parameter. For a callback API, a non-suspending `@JS fun` can return `io.github.expo.modules.v2.async.Promise<T>` and settle it later.
+
+```kotlin
+@JS
+suspend fun read(path: String): String = withContext(Dispatchers.IO) {
+  readFile(path)
+}
+```
+
+Use `Dispatchers.IO` for blocking I/O, `Dispatchers.Default` for heavy computation, and `Dispatchers.Main` for UI work formerly on `Queues.MAIN`. A coroutine can resume on another thread. A 1.0 `AsyncFunction` without `Coroutine` ran on one serial queue, and `Dispatchers.IO` runs calls in parallel. Where callers rely on the order, give the module one `Dispatchers.IO.limitedParallelism(1)` dispatcher or a `Mutex`. If JS also calls `readSync`, keep a separate synchronous `@JS fun readSync`.
+
 ## Properties and constants
 
 Map a getter to a getter-only `@JS var`; map a getter/setter pair to a settable stored or computed `@JS var`:
@@ -301,6 +346,22 @@ let apiVersion = 3
 ```
 
 Do not map a 1.0 `Property` getter to `.cached` or a `lazy var`. A `Property` getter runs on every read, so a cached value would freeze its first value.
+
+### Kotlin properties
+
+Use `@JS val` with a getter for a live read, or `@JS var` with the original getter and setter. Add `@Constant` to a getter-only `@JS val` for a constant. JS caches the first read. Keep context-dependent work out of initializers.
+
+As in Swift, setter visibility does not control JS mutability. Every `@JS var` gets a JS setter, also with `private set`. For a read-only 1.0 `Property` that is backed by mutable state, keep the state in a separate `private var` and expose a `@JS val` with a `get()`. A `final` stored `@JS val` with the default getter is a constant even without `@Constant` when its type is a scalar, `String`, an enum, `Duration`, or a type that converts to a string, such as `Uri`, `URL`, `File`, or `UUID`. JS caches its first read, so use a `get()` for a live value.
+
+```kotlin
+@JS
+var volume = 1.0
+
+@JS
+@Constant
+val buildInfo: String
+  get() = computeBuildInfo()
+```
 
 ## Events
 
@@ -346,6 +407,27 @@ Default `@Event` dispatch schedules onto the JS thread, and the listeners run la
 - `.blocking` does it on any thread. A call from another thread waits for the JS thread, so it can freeze the UI or deadlock. Never call it from an `async` function.
 
 Use an option only when the user asks for it, and prefer `.inline`. With either option, the event can reach the listeners before events sent earlier without an option, and the listeners can call back into the module before the call returns.
+
+### Kotlin events
+
+Replace `Events` and `sendEvent` with a typed event. A bare `@Event` strips the `on` prefix from `onProgress`, so specify the original wire name. Initialize the `@Event val` directly with `event<T>()`. Leave `@JS` off it. In this example, the module starts and stops progress updates as listeners subscribe and unsubscribe.
+
+```kotlin
+@Record
+data class ProgressEvent(val percent: Double)
+
+@Event(name = "onProgress")
+private val onProgress = event<ProgressEvent>(
+  onStartObserving = ::startUpdates,
+  onStopObserving = ::stopUpdates
+)
+
+private fun report(percent: Double) = onProgress(ProgressEvent(percent))
+```
+
+- For `sendEvent("ready")` with an empty object, use `event<Map<String, String>>()` and send `emptyMap()` to preserve `{}`.
+- Move `OnStartObserving` and `OnStopObserving` into the event callbacks. They run on the first subscription and last removal **per event**, while 1.0 ran them once for the whole module. If several events share a receiver, guard both the registration and the unregistration, for example with an `isRegistered` flag or the `isObserved` flags of the other events. Otherwise a JS subscription to two events registers the receiver twice.
+- Emission on the JS thread calls listeners immediately. Other threads schedule delivery, so finish updating state first and avoid mutating the payload afterward.
 
 ## Shared objects
 
@@ -425,6 +507,12 @@ final class Download: SharedObject {
 
 Instance members bind onto the class prototype, while `static`/`class` members bind onto the JS class object through a separate hook. Confirm a migrated static member by calling it on the JS class, not on an instance: an instance-side test passes whether or not static binding works.
 
+### Kotlin shared objects
+
+Replace a `Class` block with `@ExpoSharedObject("Cache")` on a subclass of `io.github.expo.modules.v2.SharedObject`. List the class in its module with `@ExpoModule("Storage", classes = [Cache::class])`. Mark the JS constructor with `@JS constructor` and expose instance members with `@JS`. Move release cleanup to `sharedObjectDidRelease()`. Drop the 1.0 `AppContext` or `RuntimeContext` super argument and call `SharedObject()`. If the object can be created off the JS thread, call `SharedObject(context)` with the module's `context` instead: the no-argument constructor gets the context only on the JS thread.
+
+A single public constructor can become callable from JS even without `@JS`. Check that `new Storage.Cache(...)` is supposed to work. A listed class needs a JS constructor: listing a class without one fails the build with `@ExpoModule(classes = [...]) cannot expose ...`. A 1.0 `Class` without a `Constructor`, whose instances only native functions return, stays out of `classes = [...]`. An `@ExpoSharedObject` class registers when it loads, so functions can still return its instances. SDK 59's Kotlin plugin has no equivalent for static JS members on a shared object. Keep the module on 1.0 if moving a member would change its JS receiver.
+
 ## Records
 
 Attach `@Record`, remove field wrappers, and encode requiredness in the declaration:
@@ -449,6 +537,19 @@ Preserve the 1.0 contract exactly. For example, migrate `@Field var source: URL?
 Every non-`static`, non-`private`/`fileprivate`, non-`lazy` stored property is part of the 2.0 record surface. If the old type contains stored bookkeeping that was not a 1.0 field, make it `private` with a default value, move it out of the record, or leave the type on 1.0. Verify that each field supports the required `JavaScriptDecodable`/`JavaScriptEncodable` direction. Free-form fields such as `[String: Any]?` are accepted.
 
 `@Record` applies to a struct, or to a `final class` with no inheritance clause. A 1.0 record class (`class Options: Record`) must become `final` and drop `: Record`. The macro adds the conformance, and other protocol conformances go in an extension. When the class has a superclass or subclasses, convert it to a struct only if no Swift caller relies on reference semantics; otherwise keep it on 1.0.
+
+### Kotlin records and enums
+
+Replace `: Record` and `@Field` with `@Record` on a data class. Each primary constructor property becomes a JS key. Use the original `@Field("key")` name and keep internal state out of the constructor.
+
+```kotlin
+@Record
+data class Options(val source: String, val retries: Int = 3, val label: String? = null)
+```
+
+Preserve defaults for omittable fields, including `= null`. Defaults apply to missing or `undefined` values. Check nullable `@Required` fields carefully because a missing key can also decode as `null`.
+
+Have enums that cross the bridge implement `io.github.expo.modules.v2.Enumerable`. Preserve the existing string or integer values. This marker also protects enum conversion in R8 builds.
 
 ## Unions
 
@@ -499,6 +600,10 @@ A type the union does not carry is a compile error, not a runtime `nil`. A misma
 Constraints, each a compile error: a generic enum, no cases, a case with no payload or more than one, a default value on the payload, and two cases with the identical payload spelling.
 
 Treat adopting `@Union` as an API-shape change to raise with the user rather than a mechanical step: it renames nothing in JS, but it does restructure Swift call sites.
+
+### Kotlin unions
+
+Apply `@Union` to a sealed interface or sealed class. When replacing `Either`, preserve the order of alternatives. The first matching variant wins. Test overlapping cases such as `Int` and `Double`.
 
 ## Views
 
@@ -575,6 +680,13 @@ Rules:
 - The first 2.0 view of a module is its default view, the one that `requireNativeView('ModuleName')` returns, only when the module has no DSL views left.
 - A SwiftUI view is a `View` struct with `@ExpoView<Props>`. The macro adds `props`, `children`, and `appContext`. For `@JS` functions or state, add a `ViewState<Props>` subclass with `@ViewState`, and use `@ExpoView<Props, State>`.
 
+### Kotlin views
+
+Migrate experimental Android views only on request. In SDK 59.0.0, Android views support props only. Keep the module on 1.0 if its views need events or ref methods.
+
+- Replace a `View` block with `@ExpoView` on a class taking only a `Context` and extending `io.github.expo.modules.v2.react.views.ExpoNativeView<Props>(context)`. List a top-level view in `@ExpoModule("Cards", views = [CardView::class])`. Preserve named views and put the default view first.
+- Replace `Prop` entries with `val` properties on a no-argument `@ViewProps` class. Initializers supply defaults, including when JS removes a prop. Apply changes in `didUpdateProps(diff: PropsDiff<Props>)` using `diff.changed { title }` and `diff.newProps.title`. Import `PropsDiff` from `io.github.expo.modules.v2.views`.
+
 ## Lifecycle
 
 Module lifecycle is core-owned rather than macro-generated. The DSL components map to hook methods with no-op defaults:
@@ -600,6 +712,14 @@ Rules:
 
 `OnAppContextDestroys` has no 2.0 hook. Keep it in `definition()`.
 
+### Kotlin context and lifecycle
+
+Kotlin 2.0 has no `OnCreate` hook. The module gets its context after construction. Use `by lazy` only if setup can wait until first use. If setup must run before any JS call, verify a hook with that timing before migrating.
+
+- Move `OnDestroy` cleanup to `override fun onDestroy()`. Move `OnStartObserving` and `OnStopObserving` into the [event callbacks](#kotlin-events).
+- Import `androidContext`, `reactContext`, and nullable `currentActivity` from `io.github.expo.modules.v2.react`. Use `expo.modules.v2.legacyAppContext` for services such as permissions and scoped directories. For another 2.0 module, import `io.github.expo.modules.v2.module` and call `context.module<OtherModule>()`.
+- Replace `OnActivityEntersForeground`, `OnActivityEntersBackground` and `OnActivityDestroys` with a React Native `LifecycleEventListener`. Use `ActivityEventListener` for `OnActivityResult` and `OnNewIntent`. Register with `reactContext` and remove the listener during cleanup. Activity destruction and module destruction can happen at different times.
+
 ## Mixed mode
 
 `@ExpoModule` may coexist with a non-empty `definition()`; core merges the two surfaces. Keep only unsupported entries in the DSL and avoid duplicate names across macro and DSL registrations. `expo-sqlite` is a shipped example: its `@ExpoModule` lists two shared-object classes in `classes:`, while one more shared-object class stays in `definition()`.
@@ -610,6 +730,10 @@ Before deleting `definition()`, verify that it contains no:
 - views or view events that stay on the DSL
 - `OnAppContextDestroys` or other lifecycle components without a 2.0 hook
 - queue-pinned functions
+
+### Kotlin mixed mode
+
+The two APIs use different `Module` base classes. Migrate whole classes within a package. If a member or view must stay on the DSL, keep its class and registration on 1.0. If a record or shared object still crosses a 1.0 boundary, keep a compatible representation for that boundary.
 
 ## Contract checklist
 

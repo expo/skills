@@ -1,8 +1,10 @@
 # Expo Modules API 2.0 Compatibility Checks
 
-The Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim.
+On Apple platforms, the Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim. The Kotlin API is not in these packages. See [Android capabilities](#android-capabilities).
 
 A fourth package, `expo-modules-cli`, provides the `expo-modules` command for module authors. `expo` depends on it and exposes the command as its own bin, so every project that depends on `expo` has it. Its `swift:check` and `swift:expand` commands run the macros of the installed `expo-modules-macros` version on Swift sources, without a build. See "Inspect the generated code".
+
+The macro and scanner checks apply to Swift. For Android, check the [capabilities](#android-capabilities), [migration hazards](#android-hazards), [classpath discovery](#android-classpath-discovery), and [app build](#android-build).
 
 ## Find the actual declarations
 
@@ -75,6 +77,12 @@ Treat these as independent capabilities. Confirm each by compiling a minimal mem
 
 If a capability cannot be confirmed, keep that item in the 1.0 DSL.
 
+### Android capabilities
+
+The Kotlin API is not in `node_modules`. `node_modules/expo-modules-core/android/build.gradle` pins it with `expoModulesV2Version` (`0.3.2` in SDK 59) and gets it from Maven Central as `io.github.expo:expo-modules-v2-react`. To read the declarations, open `expo-modules-v2-react-<version>-sources.jar` from `https://repo1.maven.org/maven2/io/github/expo/expo-modules-v2-react/<version>/`. The `v2` Gradle flag is in `expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/gradle/ExpoModuleExtension.kt` of `expo-modules-core`.
+
+Also check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. If a feature is missing, keep the entire Kotlin class and its registration on 1.0.
+
 ## Known migration hazards
 
 Use this only as a warning list; installed source wins.
@@ -93,6 +101,12 @@ Use this only as a warning list; installed source wins.
 - Core reads the `@ExpoModule` name only when the module has no `Name(...)` entry. In mixed mode a leftover `Name(...)` wins, so a mismatch between the two names is silent.
 - A no-payload `@Event` (`() -> Void`) sends `undefined`. A 1.0 `sendEvent("name")` without a body sent `{}`.
 - `OnAppContextDestroys` has no 2.0 hook. It stays in `definition()`. `OnAppEntersForeground`, `OnAppBecomesActive`, and `OnAppEntersBackground` map to hooks.
+
+### Android hazards
+
+- A Kotlin class cannot keep DSL entries after it switches base classes. Confirm that siblings on 1.0 still resolve through the module list.
+- A Kotlin event emitted on the JS thread can invoke listeners immediately. Check reentrant calls and listener cleanup.
+- The module context is unavailable during construction. Check initialization timing and access to scoped services.
 
 ## Macro features that affect a migration
 
@@ -179,6 +193,10 @@ The script resolves `expo`, then `expo-modules-core` from it, then `expo-modules
 
 `scanExports` reports the macro-declared surface under `exports`: `modules`, `sharedObjects`, `classes`, `records`, `enums`, `unions`, and `views`. Each module lists its `functions`, `properties`, `events` (with `jsName`, `payload`, and `dispatch`), and `classes`. Compare it against the inventory from step 1. It does not report members that stay in the DSL.
 
+### Android classpath discovery
+
+Keep 1.0 classes, services, publication settings, `platforms`, and the Apple config intact. The Kotlin compiler plugin discovers `@ExpoModule` classes on the compile classpath when `expo` builds. In `expo-module.config.json`, remove the migrated class's fully qualified entry from `android.modules` or the matching `android.projects[].modules`. Entries can be strings or objects with a `class` field. Drop the list if empty. Never register the same JS name through both paths.
+
 ## Inspect the generated code
 
 `expo-modules-cli` has two commands that run the macros on Swift sources without a build. Both find the `expo-modules-macros` version through the package's `expo` and `expo-modules-core`, which is the version the iOS build compiles with. Run them from the module package root:
@@ -208,3 +226,19 @@ Use the target project's own commands. A robust sequence is:
 6. Build the example app and execute existing JS/TS behavior tests.
 
 Do not report a migration complete based only on `swift:check`, `swift:expand`, or textual expansion tests.
+
+### Android build
+
+Use the host app's Android directory and adapt the Gradle project name, variant, and available test tasks. These commands target the [example module](example.md) in a Gradle project named `:expo-downloader`.
+
+```sh
+./gradlew projects
+./gradlew :expo-downloader:compileDebugKotlin :expo-downloader:testDebugUnitTest
+./gradlew :app:assembleDebug
+```
+
+If the module also ships a prebuilt AAR, confirm Gradle builds the edited sources. Check `expo.autolinking.android.buildFromSource` in the app's `package.json`. A library compile alone cannot verify app-level discovery.
+
+If a module is missing, check both the library's `v2` flag and the app's autolinking before changing any JS.
+
+Run the native and JS/TS tests. Launch the rebuilt app and resolve every affected module by its original name. Exercise omitted arguments, error codes, property writes, repeated constant reads, event payloads, and teardown. Construct and release shared objects. For views, render the existing wrapper, update and remove props, and check events and ref methods.
