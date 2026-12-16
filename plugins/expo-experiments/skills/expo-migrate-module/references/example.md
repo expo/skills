@@ -121,7 +121,7 @@ class DownloaderModule : Module() {
 
 ## Intermediate: mixed mode
 
-SDK 59 core supports everything used above: `@ExpoModule`, `@JS` functions/properties/constants, async `@JavaScriptActor`, `@JS(.concurrent)`, `@Record`, default async `@Event`, and the module lifecycle hooks. One member still needs a decision, by semantics rather than support: `clearCache` has a body that blocks and never suspends, and a 1.0 `AsyncFunction` runs it on a background queue automatically, while a 2.0 async member starts on the JS actor. Migrating it as-is would move blocking I/O onto the JS thread, so it stays in the DSL until its group is migrated deliberately.
+SDK 59 core supports everything that the Swift module above uses: `@ExpoModule`, `@JS` functions/properties/constants, async `@JavaScriptActor`, `@JS(.concurrent)`, `@Record`, default async `@Event`, and the module lifecycle hooks. One member still needs a decision, by semantics rather than support: `clearCache` has a body that blocks and never suspends, and a 1.0 `AsyncFunction` runs it on a background queue automatically, while a 2.0 async member starts on the JS actor. Migrating it as-is would move blocking I/O onto the JS thread, so it stays in the DSL until its group is migrated deliberately.
 
 The record migrates first because it is a pure data type and the function that consumes it depends on it. Its shape is already correct, so migration is just verifying each field decodes: `url`, `retries`, `label` all map cleanly, so `@Record` stays as-is (it was already using the macro here).
 
@@ -332,6 +332,7 @@ class DownloaderModule : Module() {
 - The explicit `onProgress` name preserves the listener key. With one event, the per-event callbacks preserve the original module-wide listener behavior.
 - `@Constant` caches the first JS read. `volume` remains writable.
 - `withContext(Dispatchers.IO)` moves the blocking cache operation off the JS thread. `legacyAppContext` preserves Expo's scoped cache directory.
+- 1.0 ran `clearCache` calls one at a time, and `Dispatchers.IO` can run two of them at the same time. This is safe only if two cache clears can overlap. If they can't, use a `Mutex` or `Dispatchers.IO.limitedParallelism(1)`.
 
 Here `performDownload` already suspends without blocking the JS thread. Check that assumption before migrating a download implementation.
 

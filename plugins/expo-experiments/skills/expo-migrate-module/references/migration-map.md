@@ -304,7 +304,7 @@ suspend fun read(path: String): String = withContext(Dispatchers.IO) {
 }
 ```
 
-Use `Dispatchers.IO` for blocking I/O, `Dispatchers.Default` for heavy computation, and `Dispatchers.Main` for UI work formerly on `Queues.MAIN`. A coroutine can resume on another thread. Preserve serial ordering where callers rely on it. If JS also calls `readSync`, keep a separate synchronous `@JS fun readSync`.
+Use `Dispatchers.IO` for blocking I/O, `Dispatchers.Default` for heavy computation, and `Dispatchers.Main` for UI work formerly on `Queues.MAIN`. A coroutine can resume on another thread. A 1.0 `AsyncFunction` without `Coroutine` ran on one serial queue, and `Dispatchers.IO` runs calls in parallel. Where callers rely on the order, give the module one `Dispatchers.IO.limitedParallelism(1)` dispatcher or a `Mutex`. If JS also calls `readSync`, keep a separate synchronous `@JS fun readSync`.
 
 ## Properties and constants
 
@@ -506,7 +506,7 @@ Instance members bind onto the class prototype, while `static`/`class` members b
 
 ### Kotlin shared objects
 
-Replace a `Class` block with `@ExpoSharedObject("Cache")` on a subclass of `io.github.expo.modules.v2.SharedObject`. List the class in its module with `@ExpoModule("Storage", classes = [Cache::class])`. Mark the JS constructor with `@JS constructor` and expose instance members with `@JS`. Move release cleanup to `sharedObjectDidRelease()`.
+Replace a `Class` block with `@ExpoSharedObject("Cache")` on a subclass of `io.github.expo.modules.v2.SharedObject`. List the class in its module with `@ExpoModule("Storage", classes = [Cache::class])`. Mark the JS constructor with `@JS constructor` and expose instance members with `@JS`. Move release cleanup to `sharedObjectDidRelease()`. If the 1.0 code passed `appContext` to the constructor and the object can be created off the JS thread, pass the module's `context` to `SharedObject(context)`. The no-argument constructor gets the context only on the JS thread.
 
 A single public constructor can become callable from JS even without `@JS`. Check that `new Storage.Cache(...)` is supposed to work. A listed class needs a JS constructor. SDK 59's Kotlin plugin has no equivalent for static JS members on a shared object. Keep the module on 1.0 if moving a member would change its JS receiver.
 

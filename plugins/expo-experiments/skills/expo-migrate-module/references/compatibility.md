@@ -1,6 +1,6 @@
 # Expo Modules API 2.0 Compatibility Checks
 
-The Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim.
+On Apple platforms, the Expo Modules API 2.0 design and implementation evolve across three packages: the `expo-modules-macros` compiler plugin, `expo-modules-core`, and `expo-modules-jsi`. Verify the installed dependencies instead of relying on an SDK-number claim. The Kotlin API is not in these packages. See [Android capabilities](#android-capabilities).
 
 A fourth package, `expo-modules-cli`, provides the `expo-modules` command for module authors. `expo` depends on it and exposes the command as its own bin, so every project that depends on `expo` has it. Its `swift:check` and `swift:expand` commands run the macros of the installed `expo-modules-macros` version on Swift sources, without a build. See "Inspect the generated code".
 
@@ -79,7 +79,9 @@ If a capability cannot be confirmed, keep that item in the 1.0 DSL.
 
 ### Android capabilities
 
-Check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. If a feature is missing, keep the entire Kotlin class and its registration on 1.0.
+The Kotlin API is not in `node_modules`. `node_modules/expo-modules-core/android/build.gradle` pins it with `expoModulesV2Version` (`0.3.2` in SDK 59) and gets it from Maven Central as `io.github.expo:expo-modules-v2-react`. To read the declarations, open `expo-modules-v2-react-<version>-sources.jar` from `https://repo1.maven.org/maven2/io/github/expo/expo-modules-v2-react/<version>/`. The `v2` Gradle flag is in `expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/gradle/ExpoModuleExtension.kt` of `expo-modules-core`.
+
+Also check the [migration map](migration-map.md) for limits on signatures, constructors, lifecycle hooks, static members, and views. If a feature is missing, keep the entire Kotlin class and its registration on 1.0.
 
 ## Known migration hazards
 
