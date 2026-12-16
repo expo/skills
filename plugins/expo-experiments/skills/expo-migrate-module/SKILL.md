@@ -1,6 +1,6 @@
 ---
 name: expo-migrate-module
-description: Migrate an existing Expo native module from the Expo Modules API 1.0 definition DSL to 2.0 (v2) with Apple/Swift macros or Android/Kotlin annotations. Use when migrating ModuleDefinition or definition() to @ExpoModule, @JS, @Event, @Record, @SharedObject, @ExpoSharedObject, or @ExpoView while preserving the JavaScript and TypeScript contract. Excludes creating new modules and general Expo SDK upgrades.
+description: Migrate an existing Expo native module from the Expo Modules API 1.0 definition DSL to 2.0 (v2) with Apple/Swift macros or Android/Kotlin annotations. Use when migrating ModuleDefinition or definition() to @ExpoModule, @JS, @Event, @Record, @SharedObject, @ExpoSharedObject, or @ExpoView while preserving the JavaScript and TypeScript contract. Excludes creating new modules and general Expo SDK upgrades. Requires Expo SDK 59 or later.
 license: MIT
 ---
 
@@ -18,7 +18,7 @@ Leave the Swift implementation and Apple registration unchanged during the Andro
 
 ## Prerequisite
 
-Use `expo` `59.0.0` (SDK 59) or newer. SDK 58 and older have an earlier, experimental version of the macros, without the app lifecycle hooks, the `.inline` and `.blocking` events, and views. Do not target them. Before editing, check the installed version (`npm ls expo`, or the lockfile). If it is older, stop and tell the user to upgrade first.
+Use `expo` `59.0.0` (SDK 59) or newer. SDK 58 and older have an earlier, experimental version of the macros, without the app lifecycle hooks, the `.inline` and `.blocking` events, and views. Do not use their macros, and do not migrate on them. Before editing, check the installed version (`npm ls expo`, or the lockfile). If it is older, stop and tell the user to upgrade first.
 
 Check the example app's own dependencies too, not only the module root. The example app is the integration surface you build and launch in step 4, so it needs the same floor.
 
