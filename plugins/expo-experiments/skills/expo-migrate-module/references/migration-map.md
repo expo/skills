@@ -52,15 +52,15 @@ Keep functions that resolve to the same JS name on the DSL. The plugin has no ov
 
 Keep in DSL any unsupported signature such as variadics or unresolved generics. `inout` and `isolated` parameters are build errors. A `Promise` parameter is also unsupported; refactor it as described under Async functions.
 
-These argument types work in a `@JS` signature on SDK 58:
+These argument types work in a `@JS` signature on SDK 59:
 
 - **Free-form values.** `Any`, `[Any]`, and `[String: Any]`, optional or nested, are accepted as arguments, return values, and properties. A 1.0 `[String: Any]` argument keeps its Swift type.
 - **Closures.** A function-typed parameter receives the JS function. A closure that returns a value must be `throws`, and it blocks the caller until JS returns. A `@JS` function cannot return a closure. See `references/compatibility.md` for the rules.
 - **Tuples.** An unlabeled tuple such as `(Int, String)` converts to a JS array, and a labeled tuple such as `(x: Double, y: Double)` to a JS object. Replacing a 1.0 array or dictionary type with a tuple changes the Swift API, so do it only when the user asks.
-- **`JavaScriptValue`.** Take it as `borrowing JavaScriptValue`. On SDK 58 the DSL no longer accepts `JavaScriptValue` arguments or results, so such a member must migrate.
+- **`JavaScriptValue`.** Take it as `borrowing JavaScriptValue`. Since SDK 58 the DSL no longer accepts `JavaScriptValue` arguments or results, so such a member must migrate.
 
 ```swift
-// 1.0, no longer compiles on SDK 58
+// 1.0, no longer compiles since SDK 58
 Function("isFunction") { (value: JavaScriptValue) -> Bool in
   return value.isFunction()
 }
@@ -128,7 +128,7 @@ func download(url: URL) -> Task<DownloadResult, any Error> {
 }
 ```
 
-This shape requires the `JavaScriptEncodable` conformance for `Task`, which `expo-modules-jsi` provides on SDK 58 (encode-only; a JS promise does not decode back into a `Task`). A `Task { }` created here starts on the JS thread. To run the work off it, see "Returning a `Task`" under Threading.
+This shape requires the `JavaScriptEncodable` conformance for `Task`, which `expo-modules-jsi` provides (encode-only; a JS promise does not decode back into a `Task`). A `Task { }` created here starts on the JS thread. To run the work off it, see "Returning a `Task`" under Threading.
 
 #### Threading: the architectural difference
 
@@ -170,7 +170,7 @@ Three constraints:
 
 - `.concurrent` is valid only on an `async` function. On anything else it is diagnosed on the `@JS` attribute.
 - You must still write `async` yourself. The macro cannot add it, but the diagnostic for a synchronous function carries a fix-it that inserts it.
-- The call sends the module or shared object off the JS thread, so in Swift 6 language mode the class must be `Sendable`. `Module` and `SharedObject` are not `Sendable`, so `@unchecked Sendable` is the only conformance a subclass can have. Newer `expo-modules-macros` versions add it themselves. Run `npx --no-install expo-modules swift:expand --symbol MyModule ios/MyModule.swift`: when the output has an `extension MyModule: @unchecked Sendable` block, do not declare it. Otherwise declare `@unchecked Sendable` on the class, as `expo-sqlite` does. Either way the compiler no longer checks this state, so check that the off-thread code touches only state that is safe to share, and say in a comment what guards it.
+- The call sends the module or shared object off the JS thread, so in Swift 6 language mode the class must be `Sendable`. `Module` and `SharedObject` are not `Sendable`, so `@unchecked Sendable` is the only conformance a subclass can have. `@ExpoModule` and `@SharedObject` add it when the class is not `Sendable` yet, so do not declare it. A subclass of a migrated module or shared object gets a warning until it declares `@unchecked Sendable` again. The compiler no longer checks this state, so check that the off-thread code touches only state that is safe to share, and say in a comment what guards it.
 
 #### Returning a `Task`
 
@@ -278,16 +278,20 @@ var volume: Double = 1
 
 Access control does not define JS mutability. Verify whether the declaration is syntactically settable; a stored `var` normally produces a JS setter.
 
-Map a 1.0 `Constant` to a `@JS lazy var`. A 1.0 `Constant` runs its closure at the first read and caches the result. A `lazy` `@JS` property does the same: it is read-only from JS, and its first read stores the value as a data property on the JS object, so later reads do not call native code.
+Map a 1.0 `Constant` to `@JS(.cached)` on a getter-only computed property. A 1.0 `Constant` runs its closure at the first read and caches the result. A `.cached` property does the same: it is read-only from JS, and its first read stores the value as a data property on the JS object, so later reads do not call native code.
 
 ```swift
 // 1.0
 Constant("buildInfo") { computeBuildInfo() }
 
 // 2.0
-@JS
-lazy var buildInfo = computeBuildInfo()
+@JS(.cached)
+var buildInfo: String {
+  computeBuildInfo()
+}
 ```
+
+`.cached` on a function, an initializer, a stored property, a property with a setter, or a `lazy var` is a build error. To keep a JS name that differs from the Swift name, put the name first: `@JS("buildInfo", .cached)`. A `@JS lazy var` also caches its first value, but its first read is not safe when two threads read it at once, so prefer `.cached`.
 
 A `@JS let` also produces a read-only JS property, but it initializes with the module instance. Use it only for a cheap value whose evaluation time does not matter, such as a literal:
 
@@ -296,7 +300,7 @@ A `@JS let` also produces a read-only JS property, but it initializes with the m
 let apiVersion = 3
 ```
 
-Do not map a 1.0 `Property` getter to a `lazy var`. A `Property` getter runs on every read, so a `lazy var` would freeze its first value.
+Do not map a 1.0 `Property` getter to `.cached` or a `lazy var`. A `Property` getter runs on every read, so a cached value would freeze its first value.
 
 ## Events
 
@@ -319,7 +323,7 @@ func report(percent: Double) {
 
 The default `@Event` wire name strips a leading `on` and decapitalizes the remainder: Swift `onProgress` emits `progress`. 1.0 modules commonly expose `onProgress`. During migration, pass the original wire name explicitly unless an intentional JS breaking change was approved.
 
-For payloads, create or reuse a `JavaScriptEncodable` type instead of preserving an untyped dictionary. Migrate `OnStartObserving` and `OnStopObserving` to the `didStartListening(event:)`/`didStopListening(event:)` lifecycle hooks (see Views and lifecycle).
+For payloads, create or reuse a `JavaScriptEncodable` type instead of preserving an untyped dictionary. A `[String: Any]` payload also works, written with `sending`: `var onInfo: (sending [String: Any]) -> Void`. Migrate `OnStartObserving` and `OnStopObserving` to the `didStartListening(event:)`/`didStopListening(event:)` lifecycle hooks (see Lifecycle).
 
 A `() -> Void` event sends `undefined` to the listener. A 1.0 `sendEvent("name")` without a body sent `{}`, so a listener that reads a field of its argument throws after a verbatim migration. Check the JS listeners. When any of them reads the argument, keep an object payload with an empty record:
 
@@ -336,7 +340,12 @@ onReady(ReadyEvent())
 
 Use `() -> Void` only when no listener reads the argument, or when the user approves the change.
 
-Default `@Event` dispatch schedules onto the JS thread and is callable from other isolation contexts. Do not use `sync: true`: SDK 58 core has no `emitSync`, so a synchronous event does not build.
+Default `@Event` dispatch schedules onto the JS thread, and the listeners run later, also when the event is sent on the JS thread. The property is callable from any thread. Map a 1.0 `sendEvent` to the default. `@Event(sync:)` does not exist. Two options run the listeners before the call returns:
+
+- `.inline` does it when the call is on the JS thread. On other threads, it schedules the event. It never blocks.
+- `.blocking` does it on any thread. A call from another thread waits for the JS thread, so it can freeze the UI or deadlock. Never call it from an `async` function.
+
+Use an option only when the user asks for it, and prefer `.inline`. With either option, the event can reach the listeners before events sent earlier without an option, and the listeners can call back into the module before the call returns.
 
 ## Shared objects
 
@@ -366,9 +375,11 @@ Drop the leading owner argument used by instance DSL closures; use `self` in the
 
 `@SharedObject` accepts any direct or indirect `SharedObject` subclass. That includes a `SharedRef<T>` subclass, such as `final class AudioPlayer: SharedRef<AVPlayer>`. Keep the superclass as it is.
 
-The 1.0 DSL has no inheritance between JS classes: each `Class(...)` block exposes only its own entries. A `@SharedObject` class likewise exposes only the `@JS` members that it declares, so put the members of each JS class on that class.
+The 1.0 DSL has no inheritance between JS classes: each `Class(...)` block exposes only its own entries. In 2.0, the JS class of a `@SharedObject` class extends the JS class of its nearest `@SharedObject` superclass. So when both classes of a Swift hierarchy migrate, the JS subclass also gets the `@JS` members of the superclass, and its instances are `instanceof` the superclass. That adds to the JS API: say so in the handoff. JavaScript cannot create a subclass through the `@JS init` of its superclass, so give each subclass that JS creates its own `@JS init`.
 
-SDK 58 core supplies the decoration and construction hooks for instance members, static members, and the `@JS init`. Never create both a 1.0 `Class(...)` entry and a 2.0 registration for the same class without confirming that core intentionally merges them.
+A `@MainActor` `@JS` function on a shared object returns a promise, also when it is synchronous. Do not add `@MainActor` to a member that 1.0 exposed as a synchronous `Function`, unless the user approves the change.
+
+Core supplies the decoration and construction hooks for instance members, static members, and the `@JS init`. Never create both a 1.0 `Class(...)` entry and a 2.0 registration for the same class without confirming that core intentionally merges them.
 
 Static members belong to shared objects, not modules: a module is exported to JS as an instance, so Swift `static` members on a `Module` class are not useful there. Keep module-level values as instance `@JS` members.
 
@@ -489,11 +500,82 @@ Constraints, each a compile error: a generic enum, no cases, a case with no payl
 
 Treat adopting `@Union` as an API-shape change to raise with the user rather than a mechanical step: it renames nothing in JS, but it does restructure Swift call sites.
 
-## Views and lifecycle
+## Views
 
-Views are not covered by 2.0 yet. Keep UIKit `View`, `Prop`, view `Events`, and `OnViewDidUpdateProps` DSL entries on 1.0. Expansion tests alone do not prove the runtime update path exists.
+2.0 views are **experimental** in SDK 59. Migrate a view only when the user asks for it, and tell the user these limits first:
 
-The planned shape is a class marked `@ExpoView` whose props and event callbacks are declared once in a typed `@ViewProps` struct, instead of split between the native view and a hand-written JS prop type. The plugin implements both macros, but SDK 58 core does not declare them, so module source cannot use them. A module with views migrates its non-view members and keeps the view on the DSL. That is a normal mixed-mode result, not a failed migration.
+- UIKit views work.
+- A 2.0 SwiftUI view renders only inside an `@expo/ui` `<Host>`.
+- A 2.0 view can't size itself. Its style in JS must give the size. Check every JS call site before you migrate the view.
+
+Otherwise keep `View`, `Prop`, view `Events`, and `OnViewDidUpdateProps` on the DSL. A module that migrates its other members and keeps its views on the DSL is a normal mixed-mode result.
+
+A 2.0 view declares its props and events once, in a `@ViewProps` struct, and the view class reads them from `props`:
+
+```swift
+// 1.0
+View(PlayerView.self) {
+  Events("onEnd")
+
+  Prop("isMuted") { (view: PlayerView, isMuted: Bool?) in
+    view.player.isMuted = isMuted ?? true
+  }
+
+  AsyncFunction("play") { (view: PlayerView) in
+    view.player.play()
+  }
+}
+
+// 2.0
+@ViewProps
+public struct PlayerViewProps {
+  var isMuted = true
+  var onEnd: () -> Void
+}
+
+@ExpoView<PlayerViewProps>
+public final class PlayerView: ExpoNativeView {
+  let player = AVPlayer()
+
+  public func didUpdateProps(_ diff: PlayerViewProps.Diff) {
+    if diff.changed(.isMuted) {
+      player.isMuted = props.isMuted
+    }
+  }
+
+  @JS
+  func play() {
+    player.play()
+  }
+
+  func playerDidEnd() {
+    props.onEnd()
+  }
+}
+
+@ExpoModule("Player", views: [PlayerView.self])
+public final class PlayerModule: Module {}
+```
+
+| 1.0 | 2.0 |
+| --- | --- |
+| `View(MyView.self) { ... }` | `@ExpoView<MyViewProps>` on the view, listed in `@ExpoModule(views:)` |
+| `ExpoView` superclass, `init(appContext:)` | `ExpoNativeView` superclass, `init(frame:)` |
+| `Prop("name") { (view, value: T?) in view.x = value ?? fallback }` | `var name: T = fallback` in the `@ViewProps` struct |
+| `OnViewDidUpdateProps`, or work in each `Prop` setter | `didUpdateProps(_:)` with `diff.changed(.name)` |
+| `Events("onEnd")` and an `EventDispatcher` property | `var onEnd: (Payload) -> Void` in the `@ViewProps` struct, called as `props.onEnd(payload)` |
+| `AsyncFunction("play") { (view: MyView) in ... }` | `@JS func play()` on the view class |
+
+Rules:
+
+- A value prop needs an initial value or an optional type. It has that value until React sets the prop and again after React removes it. Use the fallback of the 1.0 setter (`value ?? fallback`) as the initial value.
+- An event prop takes no parameter or one `JavaScriptEncodable` payload. Its JS name is the property name as written, with no `on` prefix stripped. JS gets the payload in `event.nativeEvent`, as before. Pass a record directly; drop `toDictionary()`.
+- A `@JS` function on a UIKit view runs on the main actor and returns a promise in JS, as a 1.0 view `AsyncFunction` did. Its argument and result types must be `Sendable`.
+- Keep the view name. A 2.0 view is registered under its type name, or the name in `@ExpoView<Props>("CustomName")`. Remove its `View(...)` entry from `definition()`: when the module still has a DSL view with the same name, core does not register the 2.0 view.
+- The first 2.0 view of a module is its default view, the one that `requireNativeView('ModuleName')` returns, only when the module has no DSL views left.
+- A SwiftUI view is a `View` struct with `@ExpoView<Props>`. The macro adds `props`, `children`, and `appContext`. For `@JS` functions or state, add a `ViewState<Props>` subclass with `@ViewState`, and use `@ExpoView<Props, State>`.
+
+## Lifecycle
 
 Module lifecycle is core-owned rather than macro-generated. The DSL components map to hook methods with no-op defaults:
 
@@ -503,6 +585,9 @@ Module lifecycle is core-owned rather than macro-generated. The DSL components m
 | `OnDestroy` | `willDestroy()` |
 | `OnStartObserving` | `didStartListening(event:)` |
 | `OnStopObserving` | `didStopListening(event:)` |
+| `OnAppEntersForeground` | `appWillEnterForeground()` |
+| `OnAppBecomesActive` | `appDidBecomeActive()` |
+| `OnAppEntersBackground` | `appDidEnterBackground()` |
 
 Rules:
 
@@ -511,17 +596,19 @@ Rules:
 - `didCreate()` runs after the module is registered, slightly later than 1.0 `OnCreate`, which fires before registration; `willDestroy()` runs at holder teardown. Verify nothing depends on the earlier timing before migrating `OnCreate`.
 - DSL lifecycle components can remain during an incremental migration and each fires exactly once, but do not implement a DSL component and its hook for the same behavior, or the work runs twice.
 
-`OnAppContextDestroys`, `OnAppEntersForeground`, `OnAppEntersBackground`, and `OnAppBecomesActive` have no 2.0 hook. Keep them in `definition()`.
+- The three app hooks run on the main thread.
+
+`OnAppContextDestroys` has no 2.0 hook. Keep it in `definition()`.
 
 ## Mixed mode
 
-`@ExpoModule` may coexist with a non-empty `definition()`; core merges the two surfaces. Keep only unsupported entries in the DSL and avoid duplicate names across macro and DSL registrations. `expo-sqlite` in SDK 58 is a shipped example: its module functions, properties, event, and lifecycle hooks use the 2.0 forms, while its shared-object classes stay in `definition()`.
+`@ExpoModule` may coexist with a non-empty `definition()`; core merges the two surfaces. Keep only unsupported entries in the DSL and avoid duplicate names across macro and DSL registrations. `expo-sqlite` is a shipped example: its `@ExpoModule` lists two shared-object classes in `classes:`, while one more shared-object class stays in `definition()`.
 
 Before deleting `definition()`, verify that it contains no:
 
 - `Name(...)` entry whose name differs from the `@ExpoModule` name
-- views or view events
-- lifecycle or app-context listeners
+- views or view events that stay on the DSL
+- `OnAppContextDestroys` or other lifecycle components without a 2.0 hook
 - queue-pinned functions
 
 ## Contract checklist
@@ -535,5 +622,6 @@ For every migrated member compare before and after:
 | Property | JS name, read/write behavior, evaluation/caching |
 | Event | listener string, payload shape, timing |
 | Record | field names, requiredness, nullability, defaults |
-| Shared object | constructor shape, prototype vs constructor placement, identity |
+| Shared object | constructor shape, prototype vs constructor placement, identity, class chain |
+| View | view name, prop names and their values when unset, event names and payloads, ref functions, size from the JS style |
 | Execution | JS actor, main actor, background queue, ordering |
