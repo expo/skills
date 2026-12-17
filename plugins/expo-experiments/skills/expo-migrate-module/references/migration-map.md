@@ -179,13 +179,30 @@ func process(input: String) async throws -> String {
 func performWork() async throws {}
 ```
 
-Only the body moves. Arguments are still decoded on the JS thread and the result is still encoded back on it, so `.concurrent` changes execution, not the JS contract. This makes it the preferred fix for a migrated function that relied on 1.0 background execution: the intent is explicit and the body stays as written.
+Only the body moves. Arguments are still decoded on the JS thread and the result is still encoded back on it, so `.concurrent` changes execution, not the JS contract. This makes it the preferred fix for a migrated function that relied on 1.0 background execution: the intent is explicit and the body usually stays as written.
 
 Three constraints:
 
 - `.concurrent` is valid only on an `async` function. On anything else it is diagnosed on the `@JS` attribute.
 - You must still write `async` yourself. The macro cannot add it, but the diagnostic for a synchronous function carries a fix-it that inserts it.
 - The call sends the module or shared object off the JS thread, so in Swift 6 language mode the class must be `Sendable`. `Module` and `SharedObject` are not `Sendable`, so `@unchecked Sendable` is the only conformance a subclass can have. `@ExpoModule` and `@SharedObject` add it when the class is not `Sendable` yet, so do not declare it. A subclass of a migrated module or shared object gets a warning until it declares `@unchecked Sendable` again. The compiler no longer checks this state, so check that the off-thread code touches only state that is safe to share, and say in a comment what guards it.
+
+The body is now an `async` function, so Swift rejects APIs that are unavailable from asynchronous contexts. `Thread.sleep(forTimeInterval:)` and `Thread.current` are two of them. The compiler reports `class method 'sleep' is unavailable from asynchronous contexts`, as an error in Swift 6 language mode and as a warning in Swift 5. Move that code into a synchronous helper and call the helper from the `.concurrent` body:
+
+```swift
+@JS(.concurrent)
+func slowWork(ms: Int) async -> Double {
+  return Self.blockingWork(ms: ms)
+}
+
+// Synchronous, so it can block. It runs off the JS thread because the caller is `.concurrent`.
+private static func blockingWork(ms: Int) -> Double {
+  Thread.sleep(forTimeInterval: Double(ms) / 1000)
+  return Date().timeIntervalSince1970
+}
+```
+
+1.0 ran the `AsyncFunction` bodies of all modules on one serial queue (`expo.modules.AsyncFunctionQueue`), so two calls never overlapped. A `.concurrent` body does not use that queue. When callers rely on the order of calls, or the bodies share mutable state, serialize them, for example with an actor, a serial `DispatchQueue` in a continuation, or a lock.
 
 #### Returning a `Task`
 
@@ -384,7 +401,7 @@ func report(percent: Double) {
 
 The default `@Event` wire name strips a leading `on` and decapitalizes the remainder: Swift `onProgress` emits `progress`. 1.0 modules commonly expose `onProgress`. During migration, pass the original wire name explicitly unless an intentional JS breaking change was approved.
 
-For payloads, create or reuse a `JavaScriptEncodable` type instead of preserving an untyped dictionary. A `[String: Any]` payload also works, written with `sending`: `var onInfo: (sending [String: Any]) -> Void`. Migrate `OnStartObserving` and `OnStopObserving` to the `didStartListening(event:)`/`didStopListening(event:)` lifecycle hooks (see Lifecycle).
+For payloads, create or reuse a `JavaScriptEncodable` type instead of preserving an untyped dictionary. A `[String: Any]` payload also works, written with `sending`: `var onInfo: (sending [String: Any]) -> Void`. A per-event `OnStartObserving("name")` and `OnStopObserving("name")` migrate to the `didStartListening(event:)`/`didStopListening(event:)` lifecycle hooks. A module-wide `OnStartObserving` or `OnStopObserving`, without an event name, needs more care when the module has more than one event. See Lifecycle.
 
 A `() -> Void` event sends `undefined` to the listener. A 1.0 `sendEvent("name")` without a body sent `{}`, so a listener that reads a field of its argument throws after a verbatim migration. Check the JS listeners. When any of them reads the argument, keep an object payload with an empty record:
 
@@ -426,8 +443,9 @@ private fun report(percent: Double) = onProgress(ProgressEvent(percent))
 ```
 
 - For `sendEvent("ready")` with an empty object, use `event<Map<String, String>>()` and send `emptyMap()` to preserve `{}`.
-- Move `OnStartObserving` and `OnStopObserving` into the event callbacks. They run on the first subscription and last removal **per event**, while 1.0 ran them once for the whole module. If several events share a receiver, guard both the registration and the unregistration, for example with an `isRegistered` flag or the `isObserved` flags of the other events. Otherwise a JS subscription to two events registers the receiver twice.
-- Emission on the JS thread calls listeners immediately. Other threads schedule delivery, so finish updating state first and avoid mutating the payload afterward.
+- Move `OnStartObserving` and `OnStopObserving` into the event callbacks. They run on the first subscription and last removal **per event**. On Android, a 1.0 module-wide `OnStartObserving` (without an event name) also ran once per event, so the callbacks keep its count. A per-event `OnStartObserving("name")` moves to the callbacks of that event only. If several events share a receiver, guard both the registration and the unregistration, for example with an `isRegistered` flag or the `isObserved` flags of the other events. Otherwise a JS subscription to two events registers the receiver twice.
+- The timing of the callbacks changes. 2.0 runs them before the JS `addListener` call and the subscription's `remove()` call return. 1.0 ran them after those calls returned. So JS code that reads module state right after `addListener` can now see the change, where 1.0 code did not. Do not do blocking work in the callbacks.
+- Emission on the JS thread calls listeners immediately, before the emitting call returns. 1.0 `sendEvent` always delivered the event later, also on the JS thread. SDK 59's Kotlin API has no event option that keeps the 1.0 timing. Check JS code that subscribes, calls a function that emits, and then sets state that the listener reads. Other threads schedule delivery, so finish updating state first and avoid mutating the payload afterward.
 
 ## Shared objects
 
@@ -454,6 +472,22 @@ final class DownloadModule: Module {}
 ```
 
 Drop the leading owner argument used by instance DSL closures; use `self` in the real instance method. Preserve constructor arity and JS member names.
+
+Preserve the JS class name too. When the 1.0 entry gave the class a JS name, as in `Class("Counter", ExtrasCounter.self)`, pass that name to the macro: `@SharedObject("Counter")`. JS reaches the class under that name on the module object (`Module.Counter`), and the class's `name` property and its argument errors use it too.
+
+A `@JS` override of the no-argument `init()` needs `nonisolated`, because `SharedObject.init()` is not isolated and the macro isolates `@JS` members to `@JavaScriptActor`:
+
+```swift
+@SharedObject
+final class Session: SharedObject {
+  @JS
+  nonisolated public override init() {
+    super.init()
+  }
+}
+```
+
+Without `nonisolated`, the build fails with `global actor 'JavaScriptActor'-isolated initializer 'init()' has different actor isolation from nonisolated overridden declaration`. `swift:check` runs only the macros, so it does not report this error. Only a build does.
 
 `@SharedObject` accepts any direct or indirect `SharedObject` subclass. That includes a `SharedRef<T>` subclass, such as `final class AudioPlayer: SharedRef<AVPlayer>`. Keep the superclass as it is.
 
@@ -704,13 +738,46 @@ Module lifecycle is core-owned rather than macro-generated. The DSL components m
 Rules:
 
 - Use the `override` keyword when the class inherits `Module`/`BaseModule`; define the hooks directly (no `override`) when the conformance comes only from `@ExpoModule`. Hooks added only in a subclass of a macro module are not called; keep them on the class that declares the conformance.
-- The listening hooks receive the event name. A module-wide 1.0 `OnStartObserving` ignores the argument; a per-event `OnStartObserving("name")` becomes a comparison on it.
+- The listening hooks run once per event: when an event gets its first listener, and when it loses its last one. They receive the event name. A per-event `OnStartObserving("name")` becomes a comparison on it. See "Listening hooks" below for module-wide observers and for the change in timing.
 - `didCreate()` runs after the module is registered, slightly later than 1.0 `OnCreate`, which fires before registration; `willDestroy()` runs at holder teardown. Verify nothing depends on the earlier timing before migrating `OnCreate`.
 - DSL lifecycle components can remain during an incremental migration and each fires exactly once, but do not implement a DSL component and its hook for the same behavior, or the work runs twice.
 
 - The three app hooks run on the main thread.
 
 `OnAppContextDestroys` has no 2.0 hook. Keep it in `definition()`.
+
+#### Listening hooks
+
+The 1.0 observers and the 2.0 hooks differ in two ways:
+
+| | 1.0 module-wide `OnStartObserving` / `OnStopObserving` | 2.0 `didStartListening(event:)` / `didStopListening(event:)` |
+| --- | --- | --- |
+| When it runs | start: the first event of the module gets a listener; stop: no event has listeners | once per event |
+| Where it runs | later, on the serial queue of 1.0 async functions | synchronously on the JS thread, before `addListener` or `remove()` returns |
+
+A per-event 1.0 observer also ran later on that queue, so only the timing changes for it.
+
+With one event, the hooks start and stop the work at the same listener counts as a module-wide observer. With more than one event, a verbatim move starts the work once for each event and stops it when any one event loses its listeners. Prefer to keep module-wide observers in `definition()`. Mixed mode keeps their 1.0 count and timing, also for events declared with `@Event`. To move them anyway, track the events and act only on the first and the last:
+
+```swift
+private var listenedEvents = Set<String>()
+
+public override func didStartListening(event: String) {
+  listenedEvents.insert(event)
+  if listenedEvents.count == 1 {
+    beginUpdates()
+  }
+}
+
+public override func didStopListening(event: String) {
+  listenedEvents.remove(event)
+  if listenedEvents.isEmpty {
+    stopUpdates()
+  }
+}
+```
+
+This keeps the count, not the timing. The work now runs on the JS thread before `addListener` returns, so JS can see its effect at once, and blocking work in a hook blocks the JS thread. Move blocking work out of the hooks.
 
 ### Kotlin context and lifecycle
 
@@ -719,6 +786,8 @@ Kotlin 2.0 has no `OnCreate` hook. The module gets its context after constructio
 - Move `OnDestroy` cleanup to `override fun onDestroy()`. Move `OnStartObserving` and `OnStopObserving` into the [event callbacks](#kotlin-events).
 - Import `androidContext`, `reactContext`, and nullable `currentActivity` from `io.github.expo.modules.v2.react`. Use `expo.modules.v2.legacyAppContext` for services such as permissions and scoped directories. For another 2.0 module, import `io.github.expo.modules.v2.module` and call `context.module<OtherModule>()`.
 - Replace `OnActivityEntersForeground`, `OnActivityEntersBackground` and `OnActivityDestroys` with a React Native `LifecycleEventListener`. Use `ActivityEventListener` for `OnActivityResult` and `OnNewIntent`. Register with `reactContext` and remove the listener during cleanup. Activity destruction and module destruction can happen at different times.
+- These listener types come from React Native. Add `implementation 'com.facebook.react:react-android'` to the `dependencies` of the module's `android/build.gradle`. Without it, the Kotlin compile fails with `Unresolved reference 'bridge'` on the `com.facebook.react.bridge` imports.
+- Kotlin 2.0 has no hook that runs when the module gets its context, so the module can register the listener only lazily, for example in its first JS call or first event subscription. App state changes before that point are lost. If the class must see app state changes before its first use, keep it on 1.0, or get the user's approval for the change.
 
 ## Mixed mode
 
@@ -742,10 +811,10 @@ For every migrated member compare before and after:
 | Concern | Must remain stable |
 | --- | --- |
 | Module | registration name and `requireNativeModule` key |
-| Function | JS name, accepted arity, omitted/default behavior, sync/Promise result |
+| Function | JS name, accepted arity, omitted/default behavior, sync/Promise result. Error `code` values change for argument errors, so list the JS callers that read them (see `compatibility.md`) |
 | Property | JS name, read/write behavior, evaluation/caching |
-| Event | listener string, payload shape, timing |
+| Event | listener string, payload shape, timing (do listeners run before the emitting call returns), observing hook count and timing |
 | Record | field names, requiredness, nullability, defaults |
-| Shared object | constructor shape, prototype vs constructor placement, identity, class chain |
+| Shared object | JS class name, constructor shape, prototype vs constructor placement, identity, class chain |
 | View | view name, prop names and their values when unset, event names and payloads, ref functions, size from the JS style |
 | Execution | JS actor, main actor, background queue, ordering |

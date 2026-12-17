@@ -90,7 +90,7 @@ Use this only as a warning list; installed source wins.
 - Async threading changed architecturally, not just syntactically: a 2.0 `async` member starts on the JS thread and leaves it at the first suspension point, where a 1.0 `AsyncFunction` never ran there. A verbatim migration can move blocking work onto the JS thread with no signature change. `@JS(.concurrent)` restores the 1.0 behavior. In Swift 6 language mode, `.concurrent`, `.withAsync`, and a detached `Task` need the module or shared object to be `@unchecked Sendable`, which `@ExpoModule` and `@SharedObject` add. See the threading section in `references/migration-map.md`.
 - Same-JS-name `@JS` overload grouping and dispatch were designed but never built. The plugin reports two `@JS` members with one JS name on one object as a build error. A shared object's static and instance members bind onto different JS objects, so they can share a name.
 - `@Union` decoding is first-match in case-declaration order, so preserving a 1.0 `Either`'s type order is part of the contract. See the unions section in `references/migration-map.md`.
-- Decode errors lacked the 1.0 argument-index wrapper. This affects diagnostics rather than call semantics, but tests asserting exact messages may fail.
+- Argument errors change their `code` and message. JS code or tests that compare `error.code` or a message break. Errors that the body throws keep their code but lose the 1.0 message prefix. See "Error changes" below.
 - 2.0 views are experimental. A 2.0 SwiftUI view renders only inside an `@expo/ui` `<Host>`, and a 2.0 view can't size itself. When the module still has a DSL view with the same name, core does not register the 2.0 view.
 - `@Event(sync:)` does not exist. The `.inline` and `.blocking` options run the listeners before the call returns, and an event with either option can reach the listeners before events sent earlier without one.
 - A `@MainActor` `@JS` function on a shared object returns a promise, also when it is synchronous.
@@ -101,11 +101,35 @@ Use this only as a warning list; installed source wins.
 - Core reads the `@ExpoModule` name only when the module has no `Name(...)` entry. In mixed mode a leftover `Name(...)` wins, so a mismatch between the two names is silent.
 - A no-payload `@Event` (`() -> Void`) sends `undefined`. A 1.0 `sendEvent("name")` without a body sent `{}`.
 - `OnAppContextDestroys` has no 2.0 hook. It stays in `definition()`. `OnAppEntersForeground`, `OnAppBecomesActive`, and `OnAppEntersBackground` map to hooks.
+- The listening hooks run once per event and synchronously on the JS thread. A 1.0 module-wide `OnStartObserving` ran only for the first event with a listener, and later on a background queue. See "Listening hooks" in `references/migration-map.md`.
+- 1.0 ran all `AsyncFunction` bodies on one serial queue. `.concurrent` bodies do not use it, so two calls can overlap.
+- A `@JS` override of `SharedObject.init()` needs `nonisolated`. The error shows only in a build, not in `swift:check`.
+
+### Error changes
+
+The 2.0 bindings make their own argument errors. These values come from one test module on SDK 59 (`expo` 59.0.3). Each row compares a 1.0 module with the same module after migration.
+
+| Case | 1.0 iOS | 2.0 iOS | 1.0 Android | 2.0 Android |
+| --- | --- | --- | --- | --- |
+| Too few arguments | `ERR_INVALID_ARGS_NUMBER` | `ERR_ARGUMENTS_RANGE_MISMATCH` | `ERR_INVALID_ARGS_NUMBER` | no code |
+| Wrong argument type | `ERR_ARGUMENT_CAST` | no code, a `TypeError` | `ERR_UNEXPECTED` | no code |
+| `CodedException` thrown by the body | its code | its code | its code | its code |
+
+The messages change too:
+
+- Too few arguments: the 1.0 iOS message `Calling the 'add' function has failed → Caused by: Received 1 arguments, but 2 was expected` becomes `'add' takes 2 argument(s), but received 1` on iOS and `add expects 2 argument(s), but received 1` on Android.
+- Wrong argument type: 2.0 iOS says `TypeError: Value cannot be represented as Double`, and 2.0 Android says `Expected a number, got a string`. Neither names the argument or the record field, as the 1.0 iOS message did.
+- A thrown `CodedException` loses the 1.0 prefix (`Calling the 'divide' function has failed → Caused by:` on iOS, `Call to function 'V1FullExtras.divide' has been rejected. → Caused by:` on Android). Only its own message is left.
+- Assignment to a migrated constant (`@JS(.cached)` on iOS, `@JS @Constant` on Android) says `Cannot assign to read-only property 'buildId'`. The 1.0 `Constant` said `Cannot assign to property 'buildId' which has only a getter`. A getter-only `@JS` property keeps the 1.0 message.
+
+Search the JS sources and tests for `.code` and `.message` checks on calls into the module. Report each one in the handoff, because the migration changes what it sees.
 
 ### Android hazards
 
 - A Kotlin class cannot keep DSL entries after it switches base classes. Confirm that siblings on 1.0 still resolve through the module list.
-- A Kotlin event emitted on the JS thread can invoke listeners immediately. Check reentrant calls and listener cleanup.
+- A Kotlin event emitted on the JS thread invokes listeners immediately, before the emitting call returns. 1.0 always delivered later, and SDK 59 has no option to keep that. Check reentrant calls, listener cleanup, and JS code that sets state after the call.
+- The event `onStartObserving` and `onStopObserving` callbacks run before `addListener` and `remove()` return. 1.0 ran them after.
+- A React Native `LifecycleEventListener` that replaces `OnActivityEntersBackground` and similar components can register only lazily, so it misses app state changes before the first use of the module.
 - The module context is unavailable during construction. Check initialization timing and access to scoped services.
 
 ## Macro features that affect a migration
@@ -221,7 +245,7 @@ Use the target project's own commands. A robust sequence is:
 1. Run macro/unit tests if working inside the macros package.
 2. Run `npx --no-install expo-modules swift:check ios` on the module's iOS sources.
 3. Compile the migrated native module against the installed core.
-4. Re-run CocoaPods installation when plugin dependencies or injection changed.
+4. Re-run CocoaPods installation when plugin dependencies or injection changed. Skip this step in an app that uses Swift Package Manager for React Native, such as an SDK 59 example app made by `create-expo-module` (`"useCocoaPods": false` in its app config). There, `pod install` stops with `This app uses Swift Package Manager for React Native (... has .spm-injected.json), so pod install would break the Xcode project`.
 5. Restart Xcode after swapping a macro plugin binary; cleaning DerivedData alone may not reload it.
 6. Build the example app and execute existing JS/TS behavior tests.
 

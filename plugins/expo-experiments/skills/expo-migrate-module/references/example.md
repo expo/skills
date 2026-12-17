@@ -195,7 +195,7 @@ Notes on the choices, each traceable to `migration-map.md`:
 - `@Event("onProgress")` uses the explicit wire name to avoid the `on`-stripping default; the untyped dictionary became a typed `ProgressEvent`.
 - The duplicate `private var volume` field was removed once `@JS var volume` became the single source of truth. Watch for this: a 1.0 backing field plus a migrated `@JS var` of the same name is a double-declaration.
 - `Constant("buildInfo")` became `@JS(.cached) var buildInfo`. Both evaluate at the first read from JS and cache the value, so the evaluation time does not change. A `@JS let` would evaluate when the module is created.
-- `OnStartObserving`/`OnStopObserving` became the `didStartListening(event:)`/`didStopListening(event:)` hooks, with `public override` because the class inherits `Module` and is `public`. The 1.0 hooks were module-wide, so the event argument is ignored.
+- `OnStartObserving`/`OnStopObserving` became the `didStartListening(event:)`/`didStopListening(event:)` hooks, with `public override` because the class inherits `Module` and is `public`. The 1.0 observers were module-wide, and the module has only one event, so the hooks start and stop the updates at the same listener counts, and the event argument is ignored. With more than one event, keep module-wide observers in `definition()` or track the events, as "Listening hooks" in `migration-map.md` shows. The timing changes: 1.0 ran the observers later on a background queue, and the hooks run on the JS thread before `addListener` returns. So `beginProgressUpdates()` must not block.
 - `definition()` remains but now holds only the queue-sensitive `clearCache`. It is not deleted because it is non-empty.
 - The class name did not change, so the package's `expo-module.config.json` entry (`"apple": { "modules": ["DownloaderModule"] }`) stays valid and is left as it is.
 
@@ -329,7 +329,7 @@ class DownloaderModule : Module() {
 ```
 
 - The constructor property `url` preserves the old `@Field("url")` key. `retries` and `label` keep their defaults.
-- The explicit `onProgress` name preserves the listener key. With one event, the per-event callbacks preserve the original module-wide listener behavior.
+- The explicit `onProgress` name preserves the listener key. With one event, the per-event callbacks preserve the original module-wide listener counts. They now run before `addListener` returns, where 1.0 ran them later.
 - `@Constant` caches the first JS read. `volume` remains writable.
 - `withContext(Dispatchers.IO)` moves the blocking cache operation off the JS thread. `legacyAppContext` preserves Expo's scoped cache directory.
 - 1.0 ran `clearCache` calls one at a time, and `Dispatchers.IO` can run two of them at the same time. This is safe only if two cache clears can overlap. If they can't, use a `Mutex` or `Dispatchers.IO.limitedParallelism(1)`.
