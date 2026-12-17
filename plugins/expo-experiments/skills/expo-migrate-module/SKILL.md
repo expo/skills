@@ -29,7 +29,7 @@ Expo Modules API 2.0 is a **public beta** in SDK 59. Its docs are at https://doc
 ## References
 
 - Read `references/migration-map.md` before changing source. It contains the 1.0-to-2.0 mappings, semantic traps, and mixed-mode rules.
-- Read `references/example.md` for a full before/after walkthrough of one module through mixed mode to a complete migration. Consult it when you need to see how the per-member rules compose.
+- Read `references/example.md` for a full before/after walkthrough of one module, including a blocking async function that must stay off the JS thread. Consult it when you need to see how the per-member rules compose.
 - Read `references/compatibility.md` when the checked-out `expo-modules-core` version or branch is not known to support every requested macro. It explains how to verify the actual compile-time and runtime surface instead of guessing from a version number, gives the SDK 59 status of each capability, and shows how to run the module scanners and the `expo-modules-cli` checks.
 
 For Android, use the Kotlin sections in the [migration map](references/migration-map.md#kotlin-module) and [worked example](references/example.md#kotlin-before-migration).
