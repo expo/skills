@@ -86,7 +86,9 @@ Create `store.config.json` at your project root:
       "contests": "NONE",
       "gambling": false,
       "unrestrictedWebAccess": false,
-      "seventeenPlus": false
+      "kidsAgeBand": null,
+      "ageRatingOverride": "NONE",
+      "koreaAgeRatingOverride": "NONE"
     },
     "release": {
       "automaticRelease": false,
@@ -329,8 +331,12 @@ Update `eas.json` to use JS config:
 
 ```json
 {
-  "cli": {
-    "metadataPath": "./store.config.js"
+  "submit": {
+    "production": {
+      "ios": {
+        "metadataPath": "./store.config.js"
+      }
+    }
   }
 }
 ```
@@ -362,7 +368,8 @@ Answer content questions honestly to get an appropriate age rating.
     "violenceCartoonOrFantasy": "NONE",
     "violenceRealistic": "NONE",
     "violenceRealisticProlongedGraphicOrSadistic": "NONE",
-    "seventeenPlus": false,
+    "ageRatingOverride": "NONE",
+    "koreaAgeRatingOverride": "NONE",
     "kidsAgeBand": "NINE_TO_ELEVEN"
   }
 }
