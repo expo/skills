@@ -107,27 +107,27 @@ Use this only as a warning list; installed source wins.
 
 ### Error changes
 
-The 2.0 bindings make their own argument errors. These values come from one test module on SDK 59 (`expo` 59.0.3). Each row compares a 1.0 module with the same module after migration.
+The 2.0 bindings make their own argument errors. On iOS, a wrong argument count throws `Exceptions.ArgumentsRangeMismatch` (`CommonExceptions.swift` in `expo-modules-core`). Other Swift errors reach JS as a plain `Error` (`JavaScriptError.from(_:in:)` in `expo-modules-jsi`).
 
 | Case | 1.0 iOS | 2.0 iOS | 1.0 Android | 2.0 Android |
 | --- | --- | --- | --- | --- |
 | Too few arguments | `ERR_INVALID_ARGS_NUMBER` | `ERR_ARGUMENTS_RANGE_MISMATCH` | `ERR_INVALID_ARGS_NUMBER` | no code |
-| Wrong argument type | `ERR_ARGUMENT_CAST` | no code, a `TypeError` | `ERR_UNEXPECTED` | no code |
+| Wrong argument type | `ERR_ARGUMENT_CAST` | no code, an `Error` whose message starts with `TypeError:` | `ERR_UNEXPECTED` | no code |
 | `CodedException` thrown by the body | its code | its code | its code | its code |
 
-The messages change too:
+The messages change too. In these patterns, `<f>` is the JS function name, `<M>` is the module name, `<n>` and `<m>` are argument counts, and `\n` is a line break:
 
-- Too few arguments: the 1.0 iOS message `Calling the 'add' function has failed → Caused by: Received 1 arguments, but 2 was expected` becomes `'add' takes 2 argument(s), but received 1` on iOS and `add expects 2 argument(s), but received 1` on Android.
-- Wrong argument type: 2.0 iOS says `TypeError: Value cannot be represented as Double`, and 2.0 Android says `Expected a number, got a string`. Neither names the argument or the record field, as the 1.0 iOS message did.
-- A thrown `CodedException` loses the 1.0 prefix (`Calling the 'divide' function has failed → Caused by:` on iOS, `Call to function 'V1FullExtras.divide' has been rejected. → Caused by:` on Android). Only its own message is left.
-- Assignment to a migrated constant (`@JS(.cached)` on iOS, `@JS @Constant` on Android) says `Cannot assign to read-only property 'buildId'`. The 1.0 `Constant` said `Cannot assign to property 'buildId' which has only a getter`. A getter-only `@JS` property keeps the 1.0 message.
+- Too few arguments: 1.0 says `Calling the '<f>' function has failed\n→ Caused by: Received <m> arguments, but <n> was expected` on iOS, with `Call to function '<M>.<f>' has been rejected.` as the first line on Android. 2.0 says `'<f>' takes <n> argument(s), but received <m>` on iOS and `<f> expects <n> argument(s), but received <m>` on Android.
+- Wrong argument type: 2.0 iOS says `TypeError: Value cannot be represented as <Type>`, and 2.0 Android says `Expected a number, got a string` for a string passed as a number. Neither names the argument or the record field, as the 1.0 iOS message did.
+- A thrown `CodedException` loses the 1.0 first line and the `\n→ Caused by: ` before its message. Only its own message is left.
+- After the first read, assignment to a migrated constant (`@JS(.cached)` on iOS, `@JS @Constant` on Android) says `Cannot assign to read-only property '<name>'`. The 1.0 `Constant` said `Cannot assign to property '<name>' which has only a getter`. A getter-only `@JS` property keeps the 1.0 message.
 
 Search the JS sources and tests for `.code` and `.message` checks on calls into the module. Report each one in the handoff, because the migration changes what it sees.
 
 ### Android hazards
 
 - A Kotlin class cannot keep DSL entries after it switches base classes. Confirm that siblings on 1.0 still resolve through the module list.
-- A Kotlin event emitted on the JS thread invokes listeners immediately, before the emitting call returns. 1.0 always delivered later, and SDK 59 has no option to keep that. Check reentrant calls, listener cleanup, and JS code that sets state after the call.
+- A Kotlin event emitted on the JS thread invokes listeners immediately, before the emitting call returns. 1.0 always delivered later, and SDK 59 has no option to keep that. Check reentrant calls, listener cleanup, and JS code that sets state after the call. If JS depends on the 1.0 timing, keep the class on 1.0, or get the user's approval for the change.
 - The event `onStartObserving` and `onStopObserving` callbacks run before `addListener` and `remove()` return. 1.0 ran them after.
 - A React Native `LifecycleEventListener` that replaces `OnActivityEntersBackground` and similar components can register only lazily, so it misses app state changes before the first use of the module.
 - The module context is unavailable during construction. Check initialization timing and access to scoped services.
@@ -245,7 +245,7 @@ Use the target project's own commands. A robust sequence is:
 1. Run macro/unit tests if working inside the macros package.
 2. Run `npx --no-install expo-modules swift:check ios` on the module's iOS sources.
 3. Compile the migrated native module against the installed core.
-4. Re-run CocoaPods installation when plugin dependencies or injection changed. Skip this step in an app that uses Swift Package Manager for React Native, such as an SDK 59 example app made by `create-expo-module` (`"useCocoaPods": false` in its app config). There, `pod install` stops with `This app uses Swift Package Manager for React Native (... has .spm-injected.json), so pod install would break the Xcode project`.
+4. Re-run CocoaPods installation when plugin dependencies or injection changed. An app that uses Swift Package Manager for React Native, such as an SDK 59 example app made by `create-expo-module` (`"ios": { "useCocoaPods": false }` in its app config), has no CocoaPods step. There, `pod install` stops with `This app uses Swift Package Manager for React Native (... has .spm-injected.json), so pod install would break the Xcode project`. Use the app's SwiftPM workflow instead. `scripts/spm/README.md` in the installed `expo` package describes it. It names `node <path to react-native>/scripts/setup-apple-spm.js update`, run from the app root, for added, removed, or changed flavored Expo frameworks.
 5. Restart Xcode after swapping a macro plugin binary; cleaning DerivedData alone may not reload it.
 6. Build the example app and execute existing JS/TS behavior tests.
 

@@ -187,16 +187,20 @@ Three constraints:
 - You must still write `async` yourself. The macro cannot add it, but the diagnostic for a synchronous function carries a fix-it that inserts it.
 - The call sends the module or shared object off the JS thread, so in Swift 6 language mode the class must be `Sendable`. `Module` and `SharedObject` are not `Sendable`, so `@unchecked Sendable` is the only conformance a subclass can have. `@ExpoModule` and `@SharedObject` add it when the class is not `Sendable` yet, so do not declare it. A subclass of a migrated module or shared object gets a warning until it declares `@unchecked Sendable` again. The compiler no longer checks this state, so check that the off-thread code touches only state that is safe to share, and say in a comment what guards it.
 
-The body is now an `async` function, so Swift rejects APIs that are unavailable from asynchronous contexts. `Thread.sleep(forTimeInterval:)` and `Thread.current` are two of them. The compiler reports `class method 'sleep' is unavailable from asynchronous contexts`, as an error in Swift 6 language mode and as a warning in Swift 5. Move that code into a synchronous helper and call the helper from the `.concurrent` body:
+The body is now an `async` function, so Swift rejects APIs that are unavailable from asynchronous contexts. `Thread.sleep(forTimeInterval:)` and `Thread.current` are two of them. The compiler reports `class method 'sleep' is unavailable from asynchronous contexts; Use Task.sleep(until:clock:) instead.`, as an error in Swift 6 language mode and as a warning in Swift 5. `.concurrent` makes the method `@concurrent`, so its body runs on the Swift concurrent thread pool, which has a limited number of threads. A blocking call there can delay other tasks of the app. Fix it in this order:
+
+1. Use the async form when one exists, as the compiler note says (`Task.sleep` for `Thread.sleep`).
+2. For long blocking work without an async form, dispatch it to a `DispatchQueue` inside a continuation, as in "Queue-pinned functions". A serial queue also keeps the 1.0 order of calls.
+3. For a short blocking call, move it into a synchronous helper. The compiler accepts the call there, but it still blocks a thread of the pool:
 
 ```swift
 @JS(.concurrent)
 func slowWork(ms: Int) async -> Double {
-  return Self.blockingWork(ms: ms)
+  return Self.shortBlockingWork(ms: ms)
 }
 
-// Synchronous, so it can block. It runs off the JS thread because the caller is `.concurrent`.
-private static func blockingWork(ms: Int) -> Double {
+// Synchronous, so the compiler accepts `Thread.sleep`. It still blocks a thread of the concurrent pool, so keep it short.
+private static func shortBlockingWork(ms: Int) -> Double {
   Thread.sleep(forTimeInterval: Double(ms) / 1000)
   return Date().timeIntervalSince1970
 }
@@ -445,7 +449,7 @@ private fun report(percent: Double) = onProgress(ProgressEvent(percent))
 - For `sendEvent("ready")` with an empty object, use `event<Map<String, String>>()` and send `emptyMap()` to preserve `{}`.
 - Move `OnStartObserving` and `OnStopObserving` into the event callbacks. They run on the first subscription and last removal **per event**. On Android, a 1.0 module-wide `OnStartObserving` (without an event name) also ran once per event, so the callbacks keep its count. A per-event `OnStartObserving("name")` moves to the callbacks of that event only. If several events share a receiver, guard both the registration and the unregistration, for example with an `isRegistered` flag or the `isObserved` flags of the other events. Otherwise a JS subscription to two events registers the receiver twice.
 - The timing of the callbacks changes. 2.0 runs them before the JS `addListener` call and the subscription's `remove()` call return. 1.0 ran them after those calls returned. So JS code that reads module state right after `addListener` can now see the change, where 1.0 code did not. Do not do blocking work in the callbacks.
-- Emission on the JS thread calls listeners immediately, before the emitting call returns. 1.0 `sendEvent` always delivered the event later, also on the JS thread. SDK 59's Kotlin API has no event option that keeps the 1.0 timing. Check JS code that subscribes, calls a function that emits, and then sets state that the listener reads. Other threads schedule delivery, so finish updating state first and avoid mutating the payload afterward.
+- Emission on the JS thread calls listeners immediately, before the emitting call returns. 1.0 `sendEvent` always delivered the event later, also on the JS thread. SDK 59's Kotlin API has no event option that keeps the 1.0 timing. Check JS code that subscribes, calls a function that emits, and then sets state that the listener reads. If JS depends on the 1.0 timing, keep the class on 1.0, or get the user's approval for the change. Other threads schedule delivery, so finish updating state first and avoid mutating the payload afterward.
 
 ## Shared objects
 
@@ -479,7 +483,7 @@ A `@JS` override of the no-argument `init()` needs `nonisolated`, because `Share
 
 ```swift
 @SharedObject
-final class Session: SharedObject {
+public final class Session: SharedObject {
   @JS
   nonisolated public override init() {
     super.init()
@@ -746,7 +750,7 @@ Rules:
 
 `OnAppContextDestroys` has no 2.0 hook. Keep it in `definition()`.
 
-#### Listening hooks
+### Listening hooks
 
 The 1.0 observers and the 2.0 hooks differ in two ways:
 
@@ -757,7 +761,7 @@ The 1.0 observers and the 2.0 hooks differ in two ways:
 
 A per-event 1.0 observer also ran later on that queue, so only the timing changes for it.
 
-Move every observer to the hooks, also a module-wide one, and do not keep it in `definition()`. The Module API docs say to pass an event name to `OnStartObserving` and `OnStopObserving`, and the 2.0 migration guide maps both to the hooks. Find the events that each piece of work serves:
+Move every observer to the hooks, also a module-wide one. Do not keep it in `definition()`, unless JS depends on the 1.0 timing and the user chooses to keep it. The Module API docs say to pass an event name to `OnStartObserving` and `OnStopObserving`, and the 2.0 migration guide maps both to the hooks. Find the events that each piece of work serves:
 
 - One event: the hooks start and stop the work at the same listener counts as a module-wide observer.
 - A separate piece of work for each event: compare the `event` argument, as for a per-event observer.
@@ -783,6 +787,8 @@ public override func didStopListening(event: String) {
 
 This keeps the count, not the timing. The work now runs on the JS thread before `addListener` returns, so JS can see its effect at once, and blocking work in a hook blocks the JS thread. Move blocking work out of the hooks.
 
+1.0 also ran the observers on the same serial queue as synchronous `AsyncFunction` bodies, so state that both used was serialized. After the move, the hooks run on the JS thread, and a `.concurrent` body runs on the Swift concurrent thread pool. Guard state that a hook and a migrated async body share.
+
 ### Kotlin context and lifecycle
 
 Kotlin 2.0 has no `OnCreate` hook. The module gets its context after construction. Use `by lazy` only if setup can wait until first use. If setup must run before any JS call, verify a hook with that timing before migrating.
@@ -790,7 +796,7 @@ Kotlin 2.0 has no `OnCreate` hook. The module gets its context after constructio
 - Move `OnDestroy` cleanup to `override fun onDestroy()`. Move `OnStartObserving` and `OnStopObserving` into the [event callbacks](#kotlin-events).
 - Import `androidContext`, `reactContext`, and nullable `currentActivity` from `io.github.expo.modules.v2.react`. Use `expo.modules.v2.legacyAppContext` for services such as permissions and scoped directories. For another 2.0 module, import `io.github.expo.modules.v2.module` and call `context.module<OtherModule>()`.
 - Replace `OnActivityEntersForeground`, `OnActivityEntersBackground` and `OnActivityDestroys` with a React Native `LifecycleEventListener`. Use `ActivityEventListener` for `OnActivityResult` and `OnNewIntent`. Register with `reactContext` and remove the listener during cleanup. Activity destruction and module destruction can happen at different times.
-- These listener types come from React Native. Add `implementation 'com.facebook.react:react-android'` to the `dependencies` of the module's `android/build.gradle`. Without it, the Kotlin compile fails with `Unresolved reference 'bridge'` on the `com.facebook.react.bridge` imports.
+- These listener types come from React Native. Add `implementation 'com.facebook.react:react-android'` to the `dependencies` of the module's `android/build.gradle` (`implementation("com.facebook.react:react-android")` in `build.gradle.kts`). Without it, the Kotlin compile fails with `Unresolved reference 'bridge'` on the `com.facebook.react.bridge` imports.
 - Kotlin 2.0 has no hook that runs when the module gets its context, so the module can register the listener only lazily, for example in its first JS call or first event subscription. App state changes before that point are lost. If the class must see app state changes before its first use, keep it on 1.0, or get the user's approval for the change.
 
 ## Mixed mode
@@ -801,8 +807,8 @@ Before deleting `definition()`, verify that it contains no:
 
 - `Name(...)` entry whose name differs from the `@ExpoModule` name
 - views or view events that stay on the DSL
-- `OnAppContextDestroys` or other lifecycle components without a 2.0 hook
-- queue-pinned functions
+- `OnAppContextDestroys`, or an `OnCreate` whose work must run before registration
+- members that the user chose to keep on 1.0
 
 ### Kotlin mixed mode
 

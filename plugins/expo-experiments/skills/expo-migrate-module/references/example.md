@@ -203,7 +203,7 @@ Notes on the choices, each traceable to `migration-map.md`:
 Keep a member in `definition()` only for one of these reasons, and migrate the rest of the class:
 
 - 2.0 has no equivalent, as for `OnAppContextDestroys` or same-JS-name overloads.
-- It is a view, and the user did not ask to migrate views.
+- It is a native view (a `View` component in `definition()`), and the user did not ask to migrate views.
 - It is an `OnCreate` whose work must run before the module is registered.
 - Its move would change the JS contract, and the user chose to keep it on 1.0.
 
