@@ -202,7 +202,7 @@ private static func blockingWork(ms: Int) -> Double {
 }
 ```
 
-1.0 ran the `AsyncFunction` bodies of all modules on one serial queue (`expo.modules.AsyncFunctionQueue`), so two calls never overlapped. A `.concurrent` body does not use that queue. When callers rely on the order of calls, or the bodies share mutable state, serialize them, for example with an actor, a serial `DispatchQueue` in a continuation, or a lock.
+1.0 ran each `AsyncFunction` with a synchronous closure and no `.runOnQueue` on one serial queue (`expo.modules.AsyncFunctionQueue`), shared by all modules, so two of those calls never overlapped. An `AsyncFunction` with an `async` closure did not use that queue, so 1.0 did not serialize its calls. A `.concurrent` body does not use the queue either. When the 1.0 closure was synchronous, and callers rely on the order of calls or the bodies share mutable state, serialize them, for example with an actor, a serial `DispatchQueue` in a continuation, or a lock. Do not add serialization for a function whose 1.0 closure was `async`.
 
 #### Returning a `Task`
 
@@ -740,7 +740,7 @@ Rules:
 - Use the `override` keyword when the class inherits `Module`/`BaseModule`; define the hooks directly (no `override`) when the conformance comes only from `@ExpoModule`. Hooks added only in a subclass of a macro module are not called; keep them on the class that declares the conformance.
 - The listening hooks run once per event: when an event gets its first listener, and when it loses its last one. They receive the event name. A per-event `OnStartObserving("name")` becomes a comparison on it. See "Listening hooks" below for module-wide observers and for the change in timing.
 - `didCreate()` runs after the module is registered, slightly later than 1.0 `OnCreate`, which fires before registration; `willDestroy()` runs at holder teardown. Verify nothing depends on the earlier timing before migrating `OnCreate`.
-- Move each DSL lifecycle component to its hook, in the same step as the members that it serves. Do not leave it in `definition()`. Only `OnAppContextDestroys` stays, because it has no hook. Never implement a DSL component and its hook for the same behavior, or the work runs twice.
+- Move each DSL lifecycle component to its hook, in the same step as the members that it serves. Do not leave it in `definition()`, with two exceptions: `OnAppContextDestroys` has no hook, and an `OnCreate` whose work must run before registration (see the bullet above) stays. Report a kept `OnCreate` in the handoff. Never implement a DSL component and its hook for the same behavior, or the work runs twice.
 
 - The three app hooks run on the main thread.
 

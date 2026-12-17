@@ -102,7 +102,7 @@ Use this only as a warning list; installed source wins.
 - A no-payload `@Event` (`() -> Void`) sends `undefined`. A 1.0 `sendEvent("name")` without a body sent `{}`.
 - `OnAppContextDestroys` has no 2.0 hook. It stays in `definition()`. `OnAppEntersForeground`, `OnAppBecomesActive`, and `OnAppEntersBackground` map to hooks.
 - The listening hooks run once per event and synchronously on the JS thread. A 1.0 module-wide `OnStartObserving` ran only for the first event with a listener, and later on a background queue. See "Listening hooks" in `references/migration-map.md`.
-- 1.0 ran all `AsyncFunction` bodies on one serial queue. `.concurrent` bodies do not use it, so two calls can overlap.
+- 1.0 ran each `AsyncFunction` with a synchronous closure and no `.runOnQueue` on one serial queue. `.concurrent` bodies do not use it, so two calls can overlap. An `AsyncFunction` with an `async` closure never used that queue.
 - A `@JS` override of `SharedObject.init()` needs `nonisolated`. The error shows only in a build, not in `swift:check`.
 
 ### Error changes

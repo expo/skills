@@ -196,11 +196,18 @@ Notes on the choices, each traceable to `migration-map.md`:
 - `OnStartObserving`/`OnStopObserving` became the `didStartListening(event:)`/`didStopListening(event:)` hooks, with `public override` because the class inherits `Module` and is `public`. The 1.0 observers were module-wide, and the module has only one event, so the hooks start and stop the updates at the same listener counts, and the event argument is ignored. With more than one event, the hooks must track the events, as "Listening hooks" in `migration-map.md` shows. The timing changes: 1.0 ran the observers later on a background queue, and the hooks run on the JS thread before `addListener` returns. So `beginProgressUpdates()` must not block.
 - `clearCache` moved with `@JS(.concurrent)`, so its blocking body still runs off the JS thread. A plain `@JS` `async` function would run the whole body on the JS thread, because the body never awaits, and its JS signature would look the same.
 - `.concurrent` sends the module off the JS thread. `@ExpoModule` adds the `@unchecked Sendable` conformance that this needs, as the `.concurrent` constraints in `migration-map.md` describe, so the compiler does not check the state of the module. The off-thread body reads only `cacheDirectory`, so this is safe as long as `cacheDirectory` does not change. `volume` stays on the JS thread.
-- 1.0 ran `clearCache` calls one at a time, on the serial queue of 1.0 async functions. `.concurrent` bodies do not use that queue, so two calls can run at the same time. This is safe only if two cache clears can overlap. If they can't, serialize them, as the threading section of `migration-map.md` describes.
+- 1.0 ran `clearCache` calls one at a time, because its closure is synchronous and ran on the serial queue of 1.0 async functions. `.concurrent` bodies do not use that queue, so two calls can run at the same time. This is safe only if two cache clears can overlap. If they can't, serialize them, as the threading section of `migration-map.md` describes.
 - `definition()` is gone because it is empty and `@ExpoModule("Downloader")` preserves the resolved name.
 - The class name did not change, so the package's `expo-module.config.json` entry (`"apple": { "modules": ["DownloaderModule"] }`) stays valid and is left as it is.
 
-When a member has no 2.0 equivalent, such as `OnAppContextDestroys` or same-JS-name overloads, keep only that member in `definition()` and migrate the rest of the class. That mixed-mode result is a valid place to stop, not a broken end state. Do not keep a member in `definition()` when 2.0 has a fix for it, as `.concurrent` is for `clearCache`.
+Keep a member in `definition()` only for one of these reasons, and migrate the rest of the class:
+
+- 2.0 has no equivalent, as for `OnAppContextDestroys` or same-JS-name overloads.
+- It is a view, and the user did not ask to migrate views.
+- It is an `OnCreate` whose work must run before the module is registered.
+- Its move would change the JS contract, and the user chose to keep it on 1.0.
+
+That mixed-mode result is a valid place to stop, not a broken end state. A blocking body is not one of these reasons, because `.concurrent` keeps its contract, as for `clearCache`.
 
 ### Kotlin after migration
 
