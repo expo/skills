@@ -401,7 +401,7 @@ func report(percent: Double) {
 
 The default `@Event` wire name strips a leading `on` and decapitalizes the remainder: Swift `onProgress` emits `progress`. 1.0 modules commonly expose `onProgress`. During migration, pass the original wire name explicitly unless an intentional JS breaking change was approved.
 
-For payloads, create or reuse a `JavaScriptEncodable` type instead of preserving an untyped dictionary. A `[String: Any]` payload also works, written with `sending`: `var onInfo: (sending [String: Any]) -> Void`. A per-event `OnStartObserving("name")` and `OnStopObserving("name")` migrate to the `didStartListening(event:)`/`didStopListening(event:)` lifecycle hooks. A module-wide `OnStartObserving` or `OnStopObserving`, without an event name, needs more care when the module has more than one event. See Lifecycle.
+For payloads, create or reuse a `JavaScriptEncodable` type instead of preserving an untyped dictionary. A `[String: Any]` payload also works, written with `sending`: `var onInfo: (sending [String: Any]) -> Void`. A per-event `OnStartObserving("name")` and `OnStopObserving("name")` migrate to the `didStartListening(event:)`/`didStopListening(event:)` lifecycle hooks. A module-wide `OnStartObserving` or `OnStopObserving`, without an event name, migrates to the same hooks. When the module has more than one event, it needs the event tracking in "Listening hooks".
 
 A `() -> Void` event sends `undefined` to the listener. A 1.0 `sendEvent("name")` without a body sent `{}`, so a listener that reads a field of its argument throws after a verbatim migration. Check the JS listeners. When any of them reads the argument, keep an object payload with an empty record:
 
@@ -740,7 +740,7 @@ Rules:
 - Use the `override` keyword when the class inherits `Module`/`BaseModule`; define the hooks directly (no `override`) when the conformance comes only from `@ExpoModule`. Hooks added only in a subclass of a macro module are not called; keep them on the class that declares the conformance.
 - The listening hooks run once per event: when an event gets its first listener, and when it loses its last one. They receive the event name. A per-event `OnStartObserving("name")` becomes a comparison on it. See "Listening hooks" below for module-wide observers and for the change in timing.
 - `didCreate()` runs after the module is registered, slightly later than 1.0 `OnCreate`, which fires before registration; `willDestroy()` runs at holder teardown. Verify nothing depends on the earlier timing before migrating `OnCreate`.
-- DSL lifecycle components can remain during an incremental migration and each fires exactly once, but do not implement a DSL component and its hook for the same behavior, or the work runs twice.
+- Move each DSL lifecycle component to its hook, in the same step as the members that it serves. Do not leave it in `definition()`. Only `OnAppContextDestroys` stays, because it has no hook. Never implement a DSL component and its hook for the same behavior, or the work runs twice.
 
 - The three app hooks run on the main thread.
 
@@ -757,7 +757,11 @@ The 1.0 observers and the 2.0 hooks differ in two ways:
 
 A per-event 1.0 observer also ran later on that queue, so only the timing changes for it.
 
-With one event, the hooks start and stop the work at the same listener counts as a module-wide observer. With more than one event, a verbatim move starts the work once for each event and stops it when any one event loses its listeners. Prefer to keep module-wide observers in `definition()`. Mixed mode keeps their 1.0 count and timing, also for events declared with `@Event`. To move them anyway, track the events and act only on the first and the last:
+Move every observer to the hooks, also a module-wide one, and do not keep it in `definition()`. The Module API docs say to pass an event name to `OnStartObserving` and `OnStopObserving`, and the 2.0 migration guide maps both to the hooks. Find the events that each piece of work serves:
+
+- One event: the hooks start and stop the work at the same listener counts as a module-wide observer.
+- A separate piece of work for each event: compare the `event` argument, as for a per-event observer.
+- One piece of work for several events: a verbatim move starts the work once for each event, and stops it when any one event loses its listeners. Track the events, and act only on the first and the last:
 
 ```swift
 private var listenedEvents = Set<String>()
