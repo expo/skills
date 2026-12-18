@@ -151,7 +151,7 @@ For the full verb set and the `argent` controller alternative, see [references/c
 Pass the same `--id` to each inspection command. Check the session status first. Use live commands while it runs and download its saved artifacts after it stops.
 
 - **App logs** See [read the device log](./references/logs-and-crashes.md#read-the-device-log) for live following and saved logs.
-- **Crash reports** See [logs and crashes](./references/logs-and-crashes.md) for live inspection, saved reports, and the browser fallback.
+- **Crash reports** Before reproducing, follow app logs. [Read the crash report](./references/logs-and-crashes.md#read-crash-reports-with-the-cli) even if its log tail is empty.
 - **HTTP requests** See [network requests](./references/network-requests.md) for the capture flags, live inspection, and how to download a HAR.
 
 ## Operating principles
