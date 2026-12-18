@@ -40,7 +40,7 @@ npx --yes eas-cli@latest simulator:control appearance.set dark --id <session-id>
 npx --yes eas-cli@latest simulator:control reduceMotion.set on --id <session-id>
 ```
 
-`--output` is a local file path on your computer whose parent directory must exist; existing files are overwritten. Without `--output`, a single `screenshot.capture` command uses a generated filename in the current directory (imported `screenshot.capture` actions still require `output`). Base64 file actions such as `app.file.read` also require `--output`.
+For `screenshot.capture`, an explicit `--output` filename overwrites an existing file. Pass an existing directory or omit `--output` to keep the host filename (a valid `fileName` or a generated name). The CLI uses the current directory by default and refuses to overwrite that name. Imported screenshots require `output`. For `app.file.read`, always give a local filename. Create the parent directory first.
 
 ### Preview screenshot API (iOS)
 
@@ -89,12 +89,12 @@ npx --yes eas-cli@latest simulator:control clipboard.read --id <session-id> --js
 Prefer session-start flags (`--build-id`, `--application-archive-url`, or `--expo-go`) for app installation. `app.install` uploads one local Simulator app and installs it:
 
 - On CLI 27.8.0+, pass the `.app` folder directly; the CLI packages it as a `.tar.gz` before upload.
-- Older CLIs reject a folder, so compress it first (`tar -czf MyApp.app.tar.gz -C ./build/Debug-iphonesimulator MyApp.app`) and pass `./MyApp.app.tar.gz` to the pinned CLI's `simulator:control app.install` command.
-- Both `.app` folders and `.tar.gz`/`.tgz` archives require the session host's `app.install` catalog entry to include `uploadArchive: "tar.gz"`. If the running host lacks archive support, start a session with an updated host.
-- CLI 27.8.0+ rejects `.ipa` and `.zip` paths locally before uploading, and `serve-sim` 0.13.3+ rejects every `.ipa` and `.zip` on the host with `"Device .ipa builds and .zip archives are not supported."` Check the `app.install` description in the live catalog when the host version is unknown.
+- Older CLIs reject a folder, so compress it first (`tar -czf MyApp.app.tar.gz -C ./build/Build/Products/Debug-iphonesimulator MyApp.app`) and pass `./MyApp.app.tar.gz` to the pinned CLI's `simulator:control app.install` command.
+- Check the live `app.install` catalog entry for `"uploadArchive": "tar.gz"`. Both folders and archives need it. If you see `This simulator host does not support app archives`, start a session with an updated host.
+- CLI 27.8.0+ rejects `.ipa` and `.zip` before upload. Hosts running `serve-sim` 0.13.3+ also reject them. If an `.ipa` contains a Simulator build, unzip it and use the `.app` folder inside `Payload`. A physical-device build will not work.
 
 ```bash
-npx --yes eas-cli@latest simulator:control app.install ./build/Debug-iphonesimulator/MyApp.app --id <session-id>
+npx --yes eas-cli@latest simulator:control app.install ./build/Build/Products/Debug-iphonesimulator/MyApp.app --id <session-id>
 ```
 
 After installation, the catalog can expose `app.launch`, `app.stop`, `app.openUrl`, permissions, `media.add`, and app data-file actions. `app.launch` stops a running app before starting it unless you pass `restart=false` (`serve-sim` 0.11.0+), in which case a running app keeps its earlier launch arguments.
@@ -134,8 +134,8 @@ On CLI 27.5.0+, `--import <file>` runs actions from a JSON file over one connect
 npx --yes eas-cli@latest simulator:control --import ./simulator-control.json --id <session-id> --json
 ```
 
-- `params` uses the catalog's parameter names. Do not set `params.udid`.
-- `file` names a local file to upload and `output` names a local file to write; both resolve relative to the JSON file, and the folder for `output` must exist. Paths inside `params` refer to the simulator host.
+- `params` uses the catalog's parameter names. Omit `params.udid` even if the catalog requires it. The session supplies it.
+- `file` names a local file to upload and `output` names a local file to write; both resolve relative to the JSON file, and the folder for `output` must exist. The CLI passes host paths inside `params` unchanged. Use an absolute host path without the `host:` prefix.
 - Imported actions that return files require `output`, including `screenshot.capture`; missing `output` fails validation before any action runs (and `simulator:start --import` attempts to stop the new session).
 - `--import` cannot be combined with a CLI action argument, `--list`, or `--output`.
 - `params` values are sent as written, so use an action file to pass literal text containing `=`:
@@ -150,7 +150,7 @@ npx --yes eas-cli@latest simulator:control --import ./simulator-control.json --i
 - `start` cannot contain `import`, `json`, or `non-interactive`. Pass `--name` on the CLI if you want each run named separately.
 - After the session is ready, the CLI runs `actions` and includes `setup.results` with `--json`. If setup validation or an action fails, the CLI attempts to stop the new session.
 - Android sessions accept `start` options, not `actions`; configure an Android device with its controller.
-- With `--egress local` and either `--json` or `--non-interactive`, start without `actions`, keep `simulator:egress` running in another terminal on macOS or Linux (`arm64` or `x64`), then run `simulator:control --import`.
+- With `--egress local`, startup actions require an interactive terminal. In CI, with non-terminal input, or with `--json` or `--non-interactive`, start without `actions`. Keep `simulator:egress` running in another terminal on macOS or Linux (`arm64` or `x64`). Wait for `Egress tunnel connected.` before running `simulator:control --import` with the original file and session ID. It ignores the `start` section.
 
 ## Keep the connection open
 
