@@ -22,17 +22,21 @@ npx --yes eas-cli@latest simulator:logs --id "$SESSION_ID" --limit 100 --json
 ```
 
 Start following before you reproduce the problem. Run this in a separate
-terminal. Omit `--scope all` to see only installed app logs. Press Ctrl+C to
-stop following. To keep the full stream, redirect it to a new file such as
-**live-logs.txt** in the private output folder.
+terminal. Press Ctrl+C to stop following. To save the stream, redirect it to
+a new file such as **live-logs.txt** in the private output folder.
 
 ```bash
-npx --yes eas-cli@latest simulator:logs --id "$SESSION_ID" --follow --scope all --timestamp
+npx --yes eas-cli@latest simulator:logs --id "$SESSION_ID" --follow --timestamp
 ```
 
-For the first 30 minutes of an iOS session, the worker buffers app logs without
-a reader. After that, new lines appear only while you follow. If an older
-session cannot use `simulator:logs`, see [controller logs](./controllers.md).
+On hosts running `serve-sim` 0.15.2+, crash reports can use the default app
+log stream. Add `--scope all` for system logs or if the host is older or
+its version is unknown. Without `--follow`, either scope only reads lines
+the host already buffered.
+
+The worker records up to 20 MiB of app logs per device for up to 30 minutes.
+Keep a reader open to collect new lines after either limit. If an older
+session cannot use `simulator:logs`, check the session's controller for log support.
 
 After a session stops, download the saved log instead.
 
@@ -66,7 +70,9 @@ npx --yes eas-cli@latest simulator:crashes --id "$SESSION_ID" --report-id "$REPO
 
 Detail shows the latest occurrence for that ID. In JSON, `report` is the raw
 `.ips` text or `null` if unavailable. `occurrence.logTail` holds any captured
-app log lines. Keep both private.
+app log lines. Keep both private. If the array is empty, check
+[`occurrence.logTailSource`](#read-a-crash) and inspect the stack in
+`occurrence.frames`. An empty tail does not rule out a crash.
 
 After stop, download a native crash report. If the CLI prints a numbered list,
 rerun with `--artifact <index>` and a fresh path for each report.
@@ -126,7 +132,7 @@ If your shell does not keep variables between commands, repeat these lines at th
 
 ### Catch a crash with its log tail
 
-The device log only runs while something holds it, so **start holding it before you reproduce the crash.** A crash that happens while nothing holds the log still gets a report, but its tail is empty. Hold it with a `/crashes` stream opened with `?tail=1`, which also writes each crash event to `$EVENTS.log`:
+Open the `/crashes` event stream with `?tail=1` **before reproducing the crash**. This keeps a log reader active (app logs on `serve-sim` 0.15.2+). A single JSON request does not keep a reader open. Save the events privately:
 
 ```bash
 printf 'url = "%s"\n' "$API_BASE/crashes?$API_QUERY&tail=1" |
@@ -147,9 +153,11 @@ kill "$(cat "$EVENTS.pid")" 2>/dev/null; rm -f "$EVENTS.log" "$EVENTS.err" "$EVE
 rmdir "$EVENT_DIR"
 ```
 
-Reproduce only after `log held`. Otherwise the command prints the error: `401` means the session ended or its token changed, and `404` means the server predates these routes. `--max-time 300` ends the hold after 5 minutes even if nothing kills it; start it again for a longer run. Without the stream, call `sim_api /logs "snapshot=1&follow=1&limit=1"` more often than every 8 seconds: the log stops 8 seconds after its last reader.
+Wait for `log held` before reproducing the crash. A `401` can mean the session ended or the token changed. A `404` can mean the server predates these routes. The stream ends after 5 minutes. Restart it for a longer run.
 
-Right after a session boots, the simulator writes many log lines for a minute or two, and a crash in that window can come back without its tail (`logTailSource` of `buffer-rolled-past` or `no-app-lines`, no lines). If that happens, reproduce again once logging settles; the new occurrence gets its tail.
+Without the stream, call `sim_api /logs "scope=user-apps&snapshot=1&follow=1&limit=1"` at intervals shorter than 8 seconds to keep the reader active. Use `scope=all` instead on hosts older than `serve-sim` 0.15.2 or if you don't know the host version.
+
+If startup traffic fills the buffer, try again once logging settles. A report can still have an empty tail.
 
 An empty `crashes` array right after a crash means "not yet", not "nothing happened". `meta.reportDelaySeconds` estimates the delay, and `meta.status` says whether collection is running (`watching`) at all.
 
@@ -166,20 +174,20 @@ The detail returns `{record, occurrence, report, reportError}`:
 
 - `occurrence.frames` is that occurrence's stack. The first frame with `appOwned: true` is usually where to look in the user's code.
 - `occurrence.logTail` holds the app's own device-log lines (NDJSON) from at or before the crash. `occurrence.logTailSource` says how it was chosen:
-  - `app-windowed`: lines found.
-  - `buffer-rolled-past`: the buffer no longer reached back that far, or nothing held the log when the crash happened.
-  - `no-app-lines`: the window was there, but the app logged nothing.
-  - `none`: nothing was buffered for the device, usually because nothing held the log. It is also `none` when the report has no timestamp or process name.
+  - `app-windowed`: the host found matching lines. Check the array length because the byte limit can exclude even the newest line.
+  - `buffer-rolled-past`: the buffer did not cover the crash window.
+  - `no-app-lines`: the host found no matching app lines in the window.
+  - `none`: the host lacked a log buffer or the report lacked details such as a timestamp or process name.
 - `occurrence.appVersion`, `buildVersion`, and `faultingQueue` are per occurrence.
 - `report` is the full `.ips` text. When it is `null`, `reportError` says why. The detail can be large, so print only the fields you need.
 
 ### Read the device log through the preview API
 
-Prefer `simulator:logs` (above). When you already have the preview API, you can read the same buffer directly:
+Prefer `simulator:logs`. If you already have the preview API, use `scope=user-apps` to read the same app logs. The API defaults to `scope=all`, which has a separate buffer. Keep the same scope when reusing `latestSeq`.
 
 ```bash
-sim_api /logs "snapshot=1&follow=1&limit=500"             # newest 500 lines, keep the log running
-sim_api /logs "snapshot=1&follow=1&since=<latestSeq>"     # only lines after a previous read
+sim_api /logs "scope=user-apps&snapshot=1&follow=1&limit=500"             # newest 500 lines, keep the log running
+sim_api /logs "scope=user-apps&snapshot=1&follow=1&since=<latestSeq>"     # only lines after a previous read
 ```
 
 The JSON has `lines` (`{seq, at, raw}`, where `raw` is one NDJSON log entry with `processImagePath`, `processID`, `eventMessage`, and `messageType`), `latestSeq`, `oldestSeq`, and `status` (`streaming`, `restarting`, or `stopped`). `streamError` keeps the last stream error, so it can be set while `status` is `streaming`. Keep `snapshot=1`: without it, `/logs` is an event stream that does not end. Without `follow=1`, `/logs` only reads what is already buffered, and `stopped` means nothing is holding the log. The first `follow=1` read after the log was idle can return no lines, so read again after a second or two.
