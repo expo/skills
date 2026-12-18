@@ -32,7 +32,7 @@ If the task needs a new Expo Simulators session, start it and do the requested w
 - **Run `eas` commands via `npx --yes eas-cli@latest …`** to use the current npm release. Check the subcommand's help before using a new command or flag.
 - **Authenticated.** Interactive machine → `npx --yes eas-cli@latest login`. **Cloud sandbox / CI / headless agent has no browser login — set `EXPO_TOKEN`** (expo.dev → Account → Access Tokens) in the env instead. Verify either way with `npx --yes eas-cli@latest whoami`.
 - Run from an Expo **project directory.** A fresh app needs one-time setup: `npx --yes eas-cli@latest init` to create/link the project (when there's no `projectId`), and **set `ios.bundleIdentifier`** in app config if it's missing — a fresh `create-expo-app` often has none, and `prebuild`/`eas build` need it (they prompt or fail without it; e.g. `dev.<owner>.<slug>`). Read current config with `npx --yes @expo/agent-cli@latest config --json` (it may live in `app.config.js`). The first Mode-C run is slow (native build); later runs reuse it.
-- A controller to drive the device. This skill uses **agent-device** (open source, MIT), run on demand via `npx agent-device@latest` — nothing globally installed. **Appium** and **argent** are alternative automation interfaces; `web-preview-only` has no automation interface. See [references/controllers.md](./references/controllers.md).
+- A controller to drive the device. This skill uses **agent-device** (open source, MIT), run on demand via `npx agent-device@latest`, with nothing globally installed. **Appium** and **argent** are alternative automation interfaces; `web-preview-only` has no controller daemon. See [references/controllers.md](./references/controllers.md).
 - **`.env.eas-simulator`** is written/managed by eas-cli (not this skill): it holds the session id (`EAS_SIMULATOR_SESSION_ID`) + the daemon URL/**token**, so `get`/`stop`/`exec` default to that session (usually **omit `--id`**; pass `--id <id>` to target another). It carries a **token → keep it gitignored** (eas-cli marks it "do not commit" but may not add the ignore rule, and a fresh app's `.gitignore` won't cover it — add `.env.eas-simulator` if missing).
 - **The command blocks assume a POSIX shell** (bash/zsh) — `printf`, `lsof`, `$(seq …)` loops won't run in cmd/PowerShell. On Windows, run them in WSL or Git Bash, or translate as you go (the `eas-cli`/`agent-device` invocations themselves are cross-platform).
 
@@ -64,7 +64,7 @@ List devices with `npx --yes eas-cli@latest simulator:devices` and pass the exac
 
 ## The core loop (always the same)
 
-A session is: **start → (install your app) → drive → stop.** `eas-cli` owns the *session*; the device *verbs* (open/tap/screenshot) come from the controller, which `npx --yes eas-cli@latest simulator:exec` runs for you with the session's connection env loaded.
+A session is: **start → (install your app) → drive → stop.** `eas-cli` owns the *session*; the interactive device verbs come from the controller, which `npx --yes eas-cli@latest simulator:exec` runs with the session's connection env loaded.
 
 ```bash
 # 1. Start a session (boots the remote sim + agent-device daemon; writes .env.eas-simulator).
@@ -89,7 +89,7 @@ npx --yes eas-cli@latest simulator:stop
 printf '# managed by eas-cli\n' > .env.eas-simulator
 ```
 
-To **watch** it live, hand the user the `webPreviewUrl` that `start` prints (in `--json`, `remoteConfig.webPreviewUrl`; for `web-preview-only` sessions, `remoteConfig.previewUrl`). If it contains `token=` (a `--public-link` session), never hand it over: give `deviceRunSessionUrl` instead. All current session types include a browser preview, on iOS and Android; `agent-device`, `appium`, and `argent` also provide automation, while `web-preview-only` provides no automation interface. On Android, the expo.dev session page does not show the preview inline yet: **Open preview** opens it in a new tab. Some features are iOS-only, such as crash reports and the device log API (see [references/logs-and-crashes.md](./references/logs-and-crashes.md)); check `--help` for platform notes.
+To **watch** it live, hand the user the `webPreviewUrl` that `start` prints (in `--json`, `remoteConfig.webPreviewUrl`; for `web-preview-only` sessions, `remoteConfig.previewUrl`). If it contains `token=` (a `--public-link` session), never hand it over: give `deviceRunSessionUrl` instead. All current session types include a browser preview, on iOS and Android; `agent-device`, `appium`, and `argent` also provide automation, while `web-preview-only` has no controller daemon. On Android, the expo.dev session page does not show the preview inline yet: **Open preview** opens it in a new tab. Some features are iOS-only, such as crash reports and the device log API (see [references/logs-and-crashes.md](./references/logs-and-crashes.md)); check `--help` for platform notes.
 
 **Preview links are private by default.** The `webPreviewUrl` opens only for a person who signs in to an Expo account that can view the project. A session started with `--public-link` has a **Share** button whose link lets **anyone view the simulator without an Expo login, and on iOS, control it**, including the app and its logs. Never pass `--public-link` yourself: its output contains that link. When the user asks for a link for people who can't sign in, tell them about that risk and give them the `simulator:start --public-link` command to run in the project from their own terminal. They copy the link from the preview's **Share** button. `simulator:get` output for that session contains the link too: read only the fields you need, and never copy the link.
 
@@ -144,7 +144,7 @@ For the full verb set and the `argent` controller alternative, see [references/c
 
 ## Simulator actions (iOS)
 
-`simulator:control` runs direct actions (`screenshot.capture`, `app.launch`, `app.openUrl`, `appearance.set`, `location.set`) on a running iOS session, without a controller. Read [references/simulator-actions.md](./references/simulator-actions.md) before you run it.
+`simulator:control` runs direct actions (`screenshot.capture`, `app.launch`, `app.openUrl`, `appearance.set`, `location.set`) on a running iOS session, without a controller (including `web-preview-only`). Read [references/simulator-actions.md](./references/simulator-actions.md) before you run it.
 
 ## Inspect logs, crashes, and network requests (iOS)
 
@@ -186,7 +186,7 @@ printf '# managed by eas-cli\n' > .env.eas-simulator   # clear the stale session
 - [references/run-your-app.md](./references/run-your-app.md) — full command sequences for modes A, B, and C (read before running a mode).
 - [references/controllers.md](./references/controllers.md) — agent-device verb reference and the `argent` alternative.
 - [references/commands.md](./references/commands.md) — every `simulator:*` subcommand with its main flags.
-- [references/simulator-actions.md](./references/simulator-actions.md) — `simulator:control` actions on iOS sessions.
+- [references/simulator-actions.md](./references/simulator-actions.md): `simulator:control` guide, imports, and app data files on iOS sessions.
 - [references/session-names.md](./references/session-names.md) — naming rules for `--name`.
 - [references/devices.md](./references/devices.md) — the device catalog and `--device`.
 - [references/logs-and-crashes.md](./references/logs-and-crashes.md) — device logs and crash reports from an iOS session (read when the app crashes or misbehaves).
