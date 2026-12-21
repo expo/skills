@@ -1,39 +1,94 @@
 # Device logs and crash reports (iOS)
 
-When the user's app crashes, closes on launch, or misbehaves on an iOS session, read what the device recorded instead of guessing from screenshots. The session's preview server (serve-sim) keeps a shared buffer of the simulator's device log and collects the crash reports macOS writes for simulator apps, each with the app's own log lines from just before the crash.
+Use this guide to inspect logs and crashes from an existing session. Set
+`SESSION_ID` to the requested session ID and run from an Expo project directory.
+These reads do not require linking a new EAS project.
 
-This covers iOS sessions. `simulator:logs` reads live logs on iOS sessions only; it rejects a running Android session.
+Check the status with `simulator:get --id "$SESSION_ID"`. Read only the fields
+you need. Both text and JSON output can include private preview or artifact
+URLs. Use the live commands while the session runs and the saved artifacts
+after it stops. For other files, see [artifact download recovery](./controllers.md#recording-download-recovery).
 
-| You need | Use | Works on |
-|---|---|---|
-| The device log | `simulator:logs` (eas-cli) | Every iOS session |
-| Crash reports with stack and log tail | The preview API (`sim_api /crashes`) | iOS sessions started with `--public-link` |
-| Crash reports on a private session | The browser preview (see *What the user sees*) | Every iOS session |
+To save files, set `ARTIFACT_DIR` to a private output folder. Use
+`ARTIFACT_DIR=$(mktemp -d)` if the user did not specify a location.
 
 ## Read the device log
 
-`simulator:logs` reads the logs of the installed apps from the session's buffer. Run it from the Expo project directory. Pass `--id` with the session you are driving, because another agent can replace the dotenv session between your commands.
+Live logs are available on iOS. List the newest lines from installed apps, or
+use `--json` for structured output.
 
 ```bash
-npx --yes eas-cli@latest simulator:logs --id <session-id>                     # newest 100 lines from user apps
-npx --yes eas-cli@latest simulator:logs --id <session-id> --limit 500 --json  # more lines, as JSON
-npx --yes eas-cli@latest simulator:logs --id <session-id> --follow --scope all > ./all.txt &   # system logs too; --scope all needs --follow
+npx --yes eas-cli@latest simulator:logs --id "$SESSION_ID" --limit 100 --json
 ```
 
-For the first 30 minutes of a session, app logs are buffered without a reader. After that, new lines appear only while you follow. Either way, **start following before you reproduce the problem**, and save the stream to a file:
+Start following before you reproduce the problem. Run this in a separate
+terminal. Omit `--scope all` to see only installed app logs. Press Ctrl+C to
+stop following. To keep the full stream, redirect it to a new file such as
+**live-logs.txt** in the private output folder.
 
 ```bash
-npx --yes eas-cli@latest simulator:logs --id <session-id> --follow --timestamp > ./sim-logs.txt &
-LOGS_PID=$!
-# ... reproduce the problem with the controller ...
-kill "$LOGS_PID"
+npx --yes eas-cli@latest simulator:logs --id "$SESSION_ID" --follow --scope all --timestamp
 ```
 
-After the session stops, `--follow` fails. Download the saved logs instead: `simulator:logs --id <session-id> --output ./app-logs.ndjson`. The `app-logs.ndjson` artifact holds only the app logs from the first 30 minutes of the session, up to 20 MiB. When the session had more than one device, non-interactive mode stops with a list of files; pass `--artifact <n>` (from 1) to pick one.
+For the first 30 minutes of an iOS session, the worker buffers app logs without
+a reader. After that, new lines appear only while you follow. If an older
+session cannot use `simulator:logs`, see [controller logs](./controllers.md).
 
-If `simulator:logs` fails on an older session, fall back to `agent-device logs` (see [controllers.md](./controllers.md)).
+After a session stops, download the saved log instead.
 
-## Reach the preview API (crash reports)
+```bash
+npx --yes eas-cli@latest simulator:logs --id "$SESSION_ID" --output "$ARTIFACT_DIR/app-logs.ndjson" --non-interactive
+```
+
+The iOS artifact keeps the first 30 minutes of app logs, up to 20 MiB. For a
+stopped Android session, the same command can download a recorded Android log.
+Use a filename such as **emulator-output.log** for that artifact. If the CLI
+prints a numbered list, rerun with `--artifact <index>` and a fresh output path
+for each file.
+
+## Read crash reports with the CLI
+
+Check `npx --yes eas-cli@latest simulator:crashes --help`. Use the command on
+the same iOS session, including a private session. Before reproducing, follow
+logs in another terminal and list crashes once to start the watcher.
+
+```bash
+npx --yes eas-cli@latest simulator:crashes --id "$SESSION_ID" --timestamp --non-interactive
+```
+
+After reproducing, run the list again and set `REPORT_ID` to a report ID from
+the list. Reports can take a few seconds to appear. Use the list's `--json`
+output to check the watcher status in `meta.status`.
+
+```bash
+npx --yes eas-cli@latest simulator:crashes --id "$SESSION_ID" --report-id "$REPORT_ID" --json
+```
+
+Detail shows the latest occurrence for that ID. In JSON, `report` is the raw
+`.ips` text or `null` if unavailable. `occurrence.logTail` holds any captured
+app log lines. Keep both private.
+
+After stop, download a native crash report. If the CLI prints a numbered list,
+rerun with `--artifact <index>` and a fresh path for each report.
+
+```bash
+npx --yes eas-cli@latest simulator:crashes --id "$SESSION_ID" --output "$ARTIFACT_DIR/crash.ips" --non-interactive
+```
+
+If an expected artifact is still uploading, check the same session again
+with `simulator:get` before reporting it missing.
+
+## Inspect with an older CLI
+
+If `simulator:crashes` is unavailable and the session is running, share the
+authenticated session page so the user can open **Tools → Crashes**. After
+stop, look for an `.ips` file in **Artifacts** or use
+[artifact download recovery](./controllers.md#recording-download-recovery).
+
+### Reach the preview API
+
+Use the API below only if `simulator:get --json` already returns
+`remoteConfig.previewApiUrl` for the running session. Keep the URL private.
 
 `simulator:get --json` returns `remoteConfig.previewApiUrl`, the preview server's API URL with the session token already in its query. **It is `null` on a private session, which is the default.** `simulator:get` includes it only for a session started with `--public-link`, even when a private session started with `--cors-origin` or `--frame-ancestor` (those print it only in the `simulator:start` output). `--public-link` also gives a preview link that anyone can use to control the simulator, so don't add it only to read crashes. Only the user starts such a session, from their own terminal (see *Preview links* in [SKILL.md](../SKILL.md)); otherwise, point the user to the crash reports in the browser preview.
 
@@ -42,7 +97,7 @@ Keep the URL in a shell variable and don't print it: the token grants control of
 Call `sim_api /crashes` first. If it returns `404 Not found`, the session's preview server predates these routes: tell the user crash reports aren't available on that session. Don't call `/logs` there, because older servers stream it without end.
 
 ```bash
-API=$(npx --yes eas-cli@latest simulator:get --json --id <session-id> | node -e '
+API=$(npx --yes eas-cli@latest simulator:get --json --id "$SESSION_ID" | node -e '
   let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
     let j;
     try { j = JSON.parse(s); } catch { console.error("simulator:get did not print JSON"); process.exit(1); }
@@ -56,7 +111,8 @@ API=$(npx --yes eas-cli@latest simulator:get --json --id <session-id> | node -e 
 
 API_BASE="${API%%\?*}"; API_BASE="${API_BASE%/}"
 case "$API" in *\?*) API_QUERY="${API#*\?}" ;; *) API_QUERY="" ;; esac
-EVENTS="${TMPDIR:-/tmp}/eas-sim-crashes-${API_BASE##*//}"  # files for the log hold below
+EVENT_DIR=$(mktemp -d) || exit 1
+EVENTS="$EVENT_DIR/crashes"
 
 # sim_api <path> [extra query]: call a preview route, keeping the token query.
 # printf is a shell builtin, so the URL goes to curl on stdin and stays out of `ps`.
@@ -68,7 +124,7 @@ sim_api() {
 
 If your shell does not keep variables between commands, repeat these lines at the start of each command. Each repeat runs `simulator:get` again, which takes a few seconds, so put related reads in one command. Only call `/crashes`, `/crashes/<id>`, and `/logs`. Don't call `/api`: its response includes the exec token. Calls to the preview server do not reset the session's idle timer.
 
-## Catch a crash with its log tail
+### Catch a crash with its log tail
 
 The device log only runs while something holds it, so **start holding it before you reproduce the crash.** A crash that happens while nothing holds the log still gets a report, but its tail is empty. Hold it with a `/crashes` stream opened with `?tail=1`, which also writes each crash event to `$EVENTS.log`:
 
@@ -88,6 +144,7 @@ grep -q '^data:' "$EVENTS.log" && echo "log held" || cat "$EVENTS.err" "$EVENTS.
 grep -E '"type":"(crash|recurred)"' "$EVENTS.log"  # a crash event arrives a few seconds after the process dies
 sim_api /crashes                                    # {meta, crashes}: one record per distinct crash
 kill "$(cat "$EVENTS.pid")" 2>/dev/null; rm -f "$EVENTS.log" "$EVENTS.err" "$EVENTS.pid"
+rmdir "$EVENT_DIR"
 ```
 
 Reproduce only after `log held`. Otherwise the command prints the error: `401` means the session ended or its token changed, and `404` means the server predates these routes. `--max-time 300` ends the hold after 5 minutes even if nothing kills it; start it again for a longer run. Without the stream, call `sim_api /logs "snapshot=1&follow=1&limit=1"` more often than every 8 seconds: the log stops 8 seconds after its last reader.
@@ -96,7 +153,7 @@ Right after a session boots, the simulator writes many log lines for a minute or
 
 An empty `crashes` array right after a crash means "not yet", not "nothing happened". `meta.reportDelaySeconds` estimates the delay, and `meta.status` says whether collection is running (`watching`) at all.
 
-## Read a crash
+### Read a crash
 
 ```bash
 sim_api "/crashes/<id>"                 # newest occurrence of that crash
@@ -116,7 +173,7 @@ The detail returns `{record, occurrence, report, reportError}`:
 - `occurrence.appVersion`, `buildVersion`, and `faultingQueue` are per occurrence.
 - `report` is the full `.ips` text. When it is `null`, `reportError` says why. The detail can be large, so print only the fields you need.
 
-## Read the device log through the preview API
+### Read the device log through the preview API
 
 Prefer `simulator:logs` (above). When you already have the preview API, you can read the same buffer directly:
 
@@ -133,4 +190,4 @@ A busy simulator can log hundreds of lines a second, and the buffer is capped at
 
 ## What the user sees
 
-The same data is in the browser preview the user opens from `webPreviewUrl`: the device log in the Logs drawer (toolbar icon), and crashes in the Crashes section of the Tools panel, where each crash opens its stack, log tail, and `.ips`. Point the user there when they want to look for themselves.
+On a running session, the browser preview shows the device log in the Logs drawer and native reports in **Tools → Crashes**. Share the authenticated session page so the user can open the preview.

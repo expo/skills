@@ -153,7 +153,7 @@ Skills for experimental workflows and Expo APIs that are still evolving. These s
 | Skill | Use it for |
 | --- | --- |
 | `expo-mascot` | Create a customizable 2D mascot with a concept sheet, a Rive rig and idle loop, and swappable outfits. |
-| `expo-migrate-module` | Migrating a Swift Expo module from the Modules API 1.0 definition DSL to the 2.0 macro API. |
+| `expo-migrate-module` | Migrating an Expo module from the 1.0 definition DSL to Expo Modules API 2.0 with Swift macros or Kotlin annotations. |
 
 ## Expo MCP Server
 
