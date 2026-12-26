@@ -51,7 +51,7 @@ Some older native modules may not support the New Architecture. Check:
 React Native Reanimated requires `react-native-worklets` in SDK 54+:
 
 ```bash
-npx expo install react-native-worklets
+npx --yes @expo/agent-cli@latest install react-native-worklets
 ```
 
 ### Layout Animations
@@ -66,14 +66,14 @@ Check if New Architecture is active:
 import { Platform } from "react-native";
 
 // Returns true if Fabric is enabled
-const isNewArch = global._IS_FABRIC !== undefined;
+const isNewArch = global.nativeFabricUIManager != null;
 ```
 
-Verify from the command line if the currently running app uses the New Architecture: `bunx xcobra expo eval "_IS_FABRIC"` -> `true`
+Verify from the command line if the currently running app uses the New Architecture: `npx --yes @expo/agent-cli@latest runtime:eval "globalThis.nativeFabricUIManager != null"` -> `true`
 
 ## Troubleshooting
 
-1. **Clear caches** — `npx expo start --clear`
-2. **Clean prebuild** — `npx expo prebuild --clean`
+1. **Clear caches** — `npx --yes @expo/agent-cli@latest start --clear`
+2. **Clean prebuild** — `npx --yes @expo/agent-cli@latest prebuild --clean`
 3. **Check native modules** — Ensure all dependencies support New Architecture
 4. **Review console warnings** — Legacy modules log compatibility warnings

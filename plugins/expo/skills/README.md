@@ -44,12 +44,12 @@ Skills whose core purpose uses paid Expo Application Services (EAS). Each `SKILL
 | `eas-observe` | EAS Observe setup and launch, route, event, and version metrics. | EAS Observe usage |
 | `eas-update` | EAS Update setup, OTA publishing, runtime compatibility, testing, and debugging. | EAS Update usage |
 | `eas-update-insights` | EAS Update health, crash rates, launch counts, payload size, and rollout gates. | EAS Update usage |
-| `eas-simulator` | Remote iOS/Android simulators on EAS cloud, driven from the CLI or an agent, with browser preview. | EAS Simulator usage |
+| `eas-simulator` | Remote iOS/Android simulators with Expo Simulators, driven from the CLI or an agent, with browser preview. | Expo Simulators (EAS Simulator) usage |
 
 ## Adding a skill
 
 1. Create `skills/<skill-name>/SKILL.md` (one level deep - do not nest under a category folder, or it will not be discovered).
-2. Write a frontmatter `description` that says what the skill does and when to use it.
+2. Write a frontmatter `description` that says what the skill does and when to use it. Do not add a `version` key. Official skill validators reject it.
 3. For a services skill, open the body with a costs/plan-limits callout right after the H1.
 4. Add the skill to the table above, to `skills.sh.json`, and to the root and plugin `README.md` lists.
 5. Bump the version in both plugin manifests (see `CONTRIBUTING.md`).

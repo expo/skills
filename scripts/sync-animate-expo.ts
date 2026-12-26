@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { feedbackBlock } from "./feedback-block";
 
 const UPSTREAM_REPOSITORY = "emilkowalski/skills";
 const UPSTREAM_SKILL_DIRECTORY = "skills/animate-expo";
@@ -11,13 +12,6 @@ const DEFAULT_REF = "main";
 const HEADING = "# Building Animations in Expo";
 const ATTRIBUTION =
   "This skill was created in collaboration with [Emil Kowalski](https://github.com/emilkowalski) and can also be found in the [emilkowalski/skills](https://github.com/emilkowalski/skills) repository, along with other useful animation skills.";
-const FEEDBACK = `## Submitting Feedback
-If you encounter errors, misleading or outdated information in this skill, report it so Expo can improve:
-\`\`\`bash
-npx --yes @expo/agent-cli@latest feedback --category skills --subject "expo-animation" "<actionable feedback>"
-\`\`\`
-Only submit when you have something specific and actionable to report. Include as much relevant context as possible.
-If an agent repeatedly fails at an Expo task or the user has to step in, submit a brief report of the task, expected result, and what went wrong using \`--category evals\` and the relevant Expo package or command as \`--subject\`.`;
 const USAGE = `Usage: bun scripts/sync-animate-expo.ts [options]
 
 Sync Emil Kowalski's animate-expo skill into the Expo repository while preserving
@@ -90,14 +84,7 @@ async function fetchUpstream(path: string, ref: string): Promise<string> {
   return normalize(await response.text());
 }
 
-function extractVersion(path: string): string {
-  if (!existsSync(path)) return "1.0.0";
-  return (
-    readFileSync(path, "utf8").match(/^version:\s*(.+?)\s*$/m)?.[1] ?? "1.0.0"
-  );
-}
-
-function renderSkill(upstream: string, version: string): string {
+function renderSkill(upstream: string): string {
   const match = upstream.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   if (!match)
     throw new Error("Upstream SKILL.md does not have valid frontmatter.");
@@ -115,7 +102,6 @@ function renderSkill(upstream: string, version: string): string {
   return normalize(`---
 name: expo-animation
 description: ${description}
-version: ${version}
 license: MIT
 ---
 
@@ -125,7 +111,7 @@ ${ATTRIBUTION}
 
 ${bodyAfterHeading}
 
-${FEEDBACK}`);
+${feedbackBlock("expo-animation")}`);
 }
 
 function updateFile(path: string, expected: string, check: boolean): boolean {
@@ -156,7 +142,7 @@ async function main() {
   const expectedFiles = new Map([
     [
       localSkillPath,
-      renderSkill(upstreamSkill, extractVersion(localSkillPath)),
+      renderSkill(upstreamSkill),
     ],
     [resolve(localDirectory, "RECIPES.md"), upstreamRecipes],
     [resolve(localDirectory, "LICENSE"), upstreamLicense],
