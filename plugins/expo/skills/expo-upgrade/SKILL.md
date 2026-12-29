@@ -1,6 +1,6 @@
 ---
 name: expo-upgrade
-description: Guidelines for upgrading Expo SDK versions and fixing dependency issues
+description: Guidelines for upgrading Expo SDK versions and fixing dependency issues. Use when upgrading an Expo project to a newer SDK, resolving dependency version conflicts after an upgrade, or migrating deprecated Expo packages.
 license: MIT
 ---
 
